@@ -174,6 +174,7 @@ api.get("/:slug/state", async (c) => {
     wordLength: wordLength(puzzle),
     maxAttempts: maxAttempts(puzzle),
     shareText: puzzle.share_text,
+    weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
   };
   const { messages, ctaUrl } = await messagesFor(db, puzzle, segment);
   if (!entry) {

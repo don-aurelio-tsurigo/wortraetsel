@@ -310,6 +310,44 @@
 
   $("closeResult").addEventListener("click", () => $("resultModal").classList.add("hidden"));
 
+  // ---- Spielanleitung ----
+  const HELP_SEEN_KEY = "raetsel_help_seen";
+
+  function helpOpen() { return !$("helpModal").classList.contains("hidden"); }
+
+  function describeWeekdays(days) {
+    const sorted = (days || []).slice().sort((a, b) => a - b);
+    if (sorted.length === 0) return null;
+    if (sorted.length === 7) return "jeden Tag";
+    const names = sorted.map((d) => WEEKDAYS[d - 1]);
+    const consecutive = sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1);
+    if (consecutive && sorted.length >= 3) return "von " + names[0] + " bis " + names[names.length - 1];
+    if (names.length === 1) return "jeweils am " + names[0];
+    return "jeweils am " + names.slice(0, -1).join(", ") + " und " + names[names.length - 1];
+  }
+
+  function showHelp() {
+    document.querySelectorAll('[data-help="attempts"]').forEach((el) => { el.textContent = String(state.maxAttempts); });
+    document.querySelectorAll('[data-help="length"]').forEach((el) => { el.textContent = String(state.wordLength); });
+    const when = cfg && cfg.puzzle ? describeWeekdays(cfg.puzzle.weekdays) : null;
+    $("helpSchedule").textContent = when
+      ? "Ein neues Wort gibt es " + when + " – für alle dasselbe. Ein angefangenes Rätsel kannst du später weiterspielen."
+      : "Jeden Rätseltag gibt es ein neues Wort – für alle dasselbe.";
+    $("helpModal").classList.remove("hidden");
+    $("helpModal").querySelector(".modal").scrollTop = 0;
+    storeSet(HELP_SEEN_KEY, "1");
+    // Kein Fokus auf «Los geht's»: der würde den Dialog ans Ende scrollen. Enter/Escape schliessen ihn trotzdem.
+  }
+
+  function hideHelp() {
+    $("helpModal").classList.add("hidden");
+    $("helpBtn").blur();
+  }
+
+  $("helpBtn").addEventListener("click", showHelp);
+  $("closeHelp").addEventListener("click", hideHelp);
+  $("helpModal").addEventListener("click", (e) => { if (e.target === $("helpModal")) hideHelp(); });
+
   $("graceBtn").addEventListener("click", async () => {
     $("graceBtn").disabled = true;
     try {
@@ -362,6 +400,10 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (helpOpen()) {
+      if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); hideHelp(); }
+      return;
+    }
     if (e.key === "Enter") handleKey("ENTER");
     else if (e.key === "Backspace") handleKey("DELETE");
     else if (e.key === "ArrowLeft") moveCursor(-1);
@@ -489,6 +531,9 @@
       showPaywall(data.access);
     } else if (state.finished) {
       showResult(data.stats);
+    } else if (!data.play && !storeGet(HELP_SEEN_KEY)) {
+      // Beim allerersten Besuch einmal von selbst zeigen
+      showHelp();
     }
   }
 

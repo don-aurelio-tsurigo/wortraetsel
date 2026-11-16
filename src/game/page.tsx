@@ -2,7 +2,16 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "2";
+const ASSET_VERSION = "4";
+
+/** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
+const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
+  <div class="help-example" aria-hidden="true">
+    {word.split("").map((l, i) => (
+      <span class={"help-tile" + (i === mark ? " " + kind : "")}>{l}</span>
+    ))}
+  </div>
+);
 
 export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
   const accent = puzzle.accent_color ?? "#2f80ed";
@@ -26,6 +35,7 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
         <div id="app" data-slug={puzzle.slug}>
           <header id="brand">
             {logo ? <img src={logo} alt={puzzle.name} /> : <h1>{puzzle.name}</h1>}
+            <button class="help-btn" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
           </header>
           <div id="hint" class="hidden"></div>
           <div id="message" role="status" aria-live="polite"></div>
@@ -53,6 +63,32 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
             </div>
             <p class="copy-feedback" id="copyFeedback"></p>
             <button class="modal-close" id="closeResult">Schliessen</button>
+          </div>
+        </div>
+
+        <div id="helpModal" class="modal-overlay hidden">
+          <div class="modal help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+            <h2 id="helpTitle">So funktioniert's</h2>
+            <p>
+              Errate das gesuchte Wort in <strong data-help="attempts">6</strong> Versuchen. Jeder Versuch muss ein
+              Wort mit <strong data-help="length">5</strong> Buchstaben sein. Mit <strong>Enter</strong> bestätigst du.
+            </p>
+            <p>Nach jedem Versuch zeigen die Farben, wie nah du dran bist:</p>
+            <HelpExample word="TRAUM" mark={0} kind="correct" />
+            <p class="help-caption"><strong>T</strong> ist im Wort und an der richtigen Stelle.</p>
+            <HelpExample word="BIRNE" mark={2} kind="present" />
+            <p class="help-caption"><strong>R</strong> ist im Wort, aber an einer anderen Stelle.</p>
+            <HelpExample word="WOLKE" mark={3} kind="absent" />
+            <p class="help-caption"><strong>K</strong> kommt im Wort nicht vor.</p>
+            <ul>
+              <li>Kommt ein Buchstabe mehrmals vor, wird er nur so oft eingefärbt, wie er im Wort steckt.</li>
+              <li>Umlaute schreibst du aus: Ä = AE, Ö = OE, Ü = UE, ß = SS.</li>
+              <li>Wörter, die das Spiel nicht kennt, zählen nicht als Versuch.</li>
+              <li>Tippe auf ein Feld, um dort einen Buchstaben zu ändern. Die Tastatur zeigt, welche Buchstaben du schon probiert hast.</li>
+              <li>Die Zeit läuft ab dem ersten Buchstaben. Die Serie zählt, wie viele Rätsel du nacheinander gelöst hast.</li>
+            </ul>
+            <p class="help-schedule" id="helpSchedule">Jeden Rätseltag gibt es ein neues Wort – für alle dasselbe.</p>
+            <button class="help-start" id="closeHelp" type="button">Los geht's</button>
           </div>
         </div>
 
