@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "4";
+const ASSET_VERSION = "5";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -34,9 +34,16 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
       <body>
         <div id="app" data-slug={puzzle.slug}>
           <header id="brand">
+            <button class="head-btn left" id="archiveBtn" type="button" title="Archiv" aria-label="Archiv öffnen">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
+            </button>
             {logo ? <img src={logo} alt={puzzle.name} /> : <h1>{puzzle.name}</h1>}
-            <button class="help-btn" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
+            <button class="head-btn" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
           </header>
+          <div id="archiveBar" class="hidden">
+            <span id="archiveBarText"></span>
+            <button class="link-btn" id="backToToday" type="button">Zum heutigen Rätsel</button>
+          </div>
           <div id="hint" class="hidden"></div>
           <div id="message" role="status" aria-live="polite"></div>
           <div id="board"></div>
@@ -62,6 +69,7 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
               </button>
             </div>
             <p class="copy-feedback" id="copyFeedback"></p>
+            <div id="extras"></div>
             <button class="modal-close" id="closeResult">Schliessen</button>
           </div>
         </div>
@@ -89,6 +97,16 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
             </ul>
             <p class="help-schedule" id="helpSchedule">Jeden Rätseltag gibt es ein neues Wort – für alle dasselbe.</p>
             <button class="help-start" id="closeHelp" type="button">Los geht's</button>
+          </div>
+        </div>
+
+        <div id="archiveModal" class="modal-overlay hidden">
+          <div class="modal archive" role="dialog" aria-modal="true" aria-labelledby="archiveTitle">
+            <h2 id="archiveTitle">Archiv</h2>
+            <p class="modal-subtitle" id="archiveSubtitle"></p>
+            <div id="archiveCta"></div>
+            <div class="archive-grid" id="archiveGrid"></div>
+            <button class="modal-close" id="closeArchive" type="button">Schliessen</button>
           </div>
         </div>
 

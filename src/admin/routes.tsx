@@ -22,6 +22,7 @@ import {
   type MessageRow,
   type PauseRow,
   type PaywallMode,
+  type PaywallStyle,
   type PuzzleRow,
   type PuzzleType,
   type Segment,
@@ -448,17 +449,29 @@ admin.post("/p/:id/delete", async (c) => {
 admin.get("/p/:id/access", async (c) => {
   const puzzle = await loadPuzzle(c);
   if (!puzzle) return c.notFound();
+  const styles: [PaywallStyle, string, string][] = [
+    ["soft", "Weich", "Das Tagesrätsel ist für alle frei. Statistik, Rangvergleich und Archiv sind Member-Extras; Nicht-Members sehen sie verschwommen mit Member-Hinweis."],
+    ["hard", "Hart", "Nach den Gratis-Spielen und dem Wochenrätsel ist das Tagesrätsel gesperrt."],
+  ];
   const modes: [PaywallMode, string, string][] = [
-    ["off", "Aus", "Alle spielen unbegrenzt. Nicht-Members sehen trotzdem ihre CTAs."],
-    ["shadow", "Testbetrieb", "Spiele werden gezählt, aber niemand wird gesperrt. Zum Abschätzen vor dem Start."],
-    ["on", "Aktiv", "Nach dem Trial sehen Nicht-Members und Ehemalige die Paywall."],
+    ["off", "Aus", "Alle spielen unbegrenzt und sehen alle Extras. Nicht-Members sehen trotzdem ihre CTAs."],
+    ["shadow", "Testbetrieb", "Harte Paywall: Spiele werden gezählt, aber niemand wird gesperrt. Weiche Paywall: wie «Aus»."],
+    ["on", "Aktiv", "Die gewählte Paywall gilt für Nicht-Members und Ehemalige."],
   ];
   return c.html(
     <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
       <PuzzleHeader puzzle={puzzle} tab="access" />
       <Flash {...flashFrom(c)} />
       <form class="card" method="post" action={`/admin/p/${puzzle.id}/access`}>
-        <h2 style="margin-top: 0">Paywall</h2>
+        <h2 style="margin-top: 0">Art der Paywall</h2>
+        {styles.map(([id, label, hint]) => (
+          <label class="check" style="display: flex; margin: 8px 0">
+            <input type="radio" name="paywall_style" value={id} checked={puzzle.paywall_style === id} />
+            <span><strong>{label}</strong> <span class="hint">– {hint}</span></span>
+          </label>
+        ))}
+
+        <h2>Paywall</h2>
         {modes.map(([id, label, hint]) => (
           <label class="check" style="display: flex; margin: 8px 0">
             <input type="radio" name="paywall_mode" value={id} checked={puzzle.paywall_mode === id} />
@@ -468,11 +481,11 @@ admin.get("/p/:id/access", async (c) => {
 
         <div class="row">
           <div>
-            <label>Gratis-Spiele (Trial) <span class="hint">für Nicht-Members und Ehemalige</span></label>
+            <label>Gratis-Spiele <span class="hint">weich: Archiv-Rätsel zum Probieren · hart: Tagesrätsel (Trial)</span></label>
             <input type="number" name="trial_limit" min="0" max="1000" value={String(puzzle.trial_limit)} required />
           </div>
           <div>
-            <label>Gratis-Rätsel pro Woche <span class="hint">nach Ablauf des Trials</span></label>
+            <label>Gratis-Rätsel pro Woche <span class="hint">nur harte Paywall, nach dem Trial</span></label>
             <input type="number" name="weekly_free" min="0" max="7" value={String(puzzle.weekly_free)} required />
           </div>
         </div>
@@ -499,6 +512,8 @@ admin.post("/p/:id/access", async (c) => {
   const body = await c.req.parseBody();
   const mode = str(body.paywall_mode) as PaywallMode;
   if (!["off", "shadow", "on"].includes(mode)) return back(c, path, { err: "Ungültiger Paywall-Modus." });
+  const style = str(body.paywall_style) as PaywallStyle;
+  if (!["soft", "hard"].includes(style)) return back(c, path, { err: "Ungültige Art der Paywall." });
   const trial = intInRange(body.trial_limit, 0, 1000);
   const weekly = intInRange(body.weekly_free, 0, 7);
   if (trial === null || weekly === null) return back(c, path, { err: "Bitte gültige Zahlen angeben." });
@@ -511,9 +526,9 @@ admin.post("/p/:id/access", async (c) => {
   }
 
   await c.env.DB.prepare(
-    `UPDATE puzzles SET paywall_mode = ?, trial_limit = ?, weekly_free = ?, membership_url = ?, winback_url = ?,
-       updated_at = datetime('now') WHERE id = ?`,
-  ).bind(mode, trial, weekly, membership.url, winback.url, puzzle.id).run();
+    `UPDATE puzzles SET paywall_mode = ?, paywall_style = ?, trial_limit = ?, weekly_free = ?, membership_url = ?,
+       winback_url = ?, updated_at = datetime('now') WHERE id = ?`,
+  ).bind(mode, style, trial, weekly, membership.url, winback.url, puzzle.id).run();
   return back(c, path, { ok: "Gespeichert." });
 });
 
@@ -927,7 +942,7 @@ admin.get("/p/:id/stats", async (c) => {
   const since = addDays(todayZurich(), -(days - 1));
   const db = c.env.DB;
 
-  const [dayRes, paywallRes, playersRes, conversionRes] = await db.batch([
+  const [dayRes, paywallRes, playersRes, conversionRes, teaserRes, teaserConvRes] = await db.batch([
     db.prepare(
       `SELECT date, COUNT(*) AS plays,
          SUM(won IS NOT NULL) AS finished, SUM(won = 1) AS won,
@@ -935,7 +950,7 @@ admin.get("/p/:id/stats", async (c) => {
          ROUND(AVG(CASE WHEN won = 1 THEN time_seconds END)) AS avg_time,
          SUM(segment = 'member') AS member, SUM(segment = 'nonmember') AS nonmember,
          SUM(segment = 'former') AS former, SUM(segment = 'anon') AS anon
-       FROM plays WHERE puzzle_id = ? AND date >= ? GROUP BY date ORDER BY date DESC`,
+       FROM plays WHERE puzzle_id = ? AND date >= ? AND archive = 0 GROUP BY date ORDER BY date DESC`,
     ).bind(puzzle.id, since),
     db.prepare(
       `SELECT date, SUM(shadow = 0) AS real, SUM(shadow = 1) AS shadow
@@ -950,7 +965,22 @@ admin.get("/p/:id/stats", async (c) => {
        WHERE p.paywall_seen_at IS NOT NULL
          AND EXISTS (SELECT 1 FROM paywall_views v WHERE v.uid = p.uid AND v.puzzle_id = ? AND v.shadow = 0)`,
     ).bind(puzzle.id),
+    db.prepare(
+      `SELECT kind, SUM(action = 'view') AS views, SUM(action = 'click') AS clicks,
+         COUNT(DISTINCT CASE WHEN action = 'view' THEN uid END) AS people
+       FROM teaser_events WHERE puzzle_id = ? AND date >= ? GROUP BY kind`,
+    ).bind(puzzle.id, since),
+    db.prepare(
+      `SELECT COUNT(*) AS seen, SUM(p.converted_at IS NOT NULL AND p.converted_at > t.first_seen) AS converted
+       FROM (SELECT uid, MIN(date) AS first_seen FROM teaser_events WHERE puzzle_id = ? AND action = 'view' GROUP BY uid) t
+       JOIN players p ON p.uid = t.uid`,
+    ).bind(puzzle.id),
   ]);
+  const teasers = new Map((teaserRes.results as { kind: string; views: number; clicks: number; people: number }[]).map((r) => [r.kind, r]));
+  const teaserConv = (teaserConvRes.results[0] ?? { seen: 0, converted: 0 }) as { seen: number; converted: number | null };
+  const archivePlays = await db.prepare(
+    `SELECT COUNT(*) AS n, SUM(access = 'trial') AS free FROM plays WHERE puzzle_id = ? AND date >= ? AND archive = 1`,
+  ).bind(puzzle.id, since).first<{ n: number; free: number | null }>();
   const rows = dayRes.results as DayStats[];
   const paywall = new Map((paywallRes.results as { date: string; real: number; shadow: number }[]).map((r) => [r.date, r]));
   const players = Object.fromEntries((playersRes.results as { segment: string; n: number }[]).map((r) => [r.segment, r.n]));
@@ -983,7 +1013,7 @@ admin.get("/p/:id/stats", async (c) => {
       </div>
 
       <div class="card">
-        <h2 style="margin-top: 0">Paywall</h2>
+        <h2 style="margin-top: 0">Harte Paywall</h2>
         <div class="stats">
           <div><strong>{paywallTotal.real}</strong><span>Paywall gesehen</span></div>
           <div><strong>{paywallTotal.shadow}</strong><span>wären gesperrt worden (Testbetrieb)</span></div>
@@ -991,6 +1021,36 @@ admin.get("/p/:id/stats", async (c) => {
         </div>
         <p class="hint" style="margin-bottom: 0">
           Gezählt pro Person und Tag. «Member geworden» heisst: Die Person kam nach der Paywall mit einem Member-Link zurück.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top: 0">Member-Teaser (weiche Paywall)</h2>
+        <div style="overflow-x: auto">
+          <table>
+            <thead><tr><th>Teaser</th><th>Personen gesehen</th><th>Klicks</th><th>Klickrate</th></tr></thead>
+            <tbody>
+              {([["rank", "Rang (verschwommen)"], ["stats", "Statistik (verschwommen)"], ["countdown", "Countdown"],
+                ["archive", "Archiv (gesperrt)"], ["cta", "Member-Kasten / Button"]] as const).map(([kind, label]) => {
+                const t = teasers.get(kind);
+                return (
+                  <tr>
+                    <td>{label}</td><td>{t?.people ?? 0}</td><td>{t?.clicks ?? 0}</td>
+                    <td>{kind === "countdown" ? "–" : pct(t?.clicks ?? 0, t?.views ?? 0)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div class="stats" style="margin-top: 14px">
+          <div><strong>{teaserConv.converted ?? 0} / {teaserConv.seen}</strong><span>nach einem Teaser Member geworden (gesamt)</span></div>
+          <div><strong>{archivePlays?.n ?? 0}</strong><span>Archiv-Spiele</span></div>
+          <div><strong>{archivePlays?.free ?? 0}</strong><span>davon Gratis-Proben</span></div>
+        </div>
+        <p class="hint" style="margin-bottom: 0">
+          Gesehen und geklickt wird pro Person, Tag und Teaser einmal gezählt. Klicks auf Gesperrtes springen zum Member-Kasten;
+          «Member-Kasten / Button» zählt Klicks auf den Membership-Button.
         </p>
       </div>
 

@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { computeAccess, GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
-import { todayZurich } from "../lib/dates";
+import { todayZurich, zurichMidnightMs } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
-import { getEntryForDay, isPuzzleDay, parseWeekdays } from "../lib/schedule";
+import { getEntryForDay, isPuzzleDay, nextPuzzleDay, parseWeekdays } from "../lib/schedule";
 import type { EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } from "../lib/types";
 import { isInDictionary, parseSettings, wordLength } from "../lib/validation";
 import { evaluateGuess, type Feedback } from "../lib/wordle";
@@ -23,6 +23,7 @@ interface PlayRow {
   attempts: number;
   won: number | null;
   time_seconds: number | null;
+  archive: number;
 }
 
 // ─── Laden ──────────────────────────────────────────────────────
@@ -36,13 +37,25 @@ function maxAttempts(puzzle: PuzzleRow): number {
   return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 6;
 }
 
-async function loadTodaysEntry(db: D1Database, puzzle: PuzzleRow, today: string) {
-  const { results: pauses } = await db
+async function loadPauses(db: D1Database, puzzle: PuzzleRow) {
+  const { results } = await db
     .prepare("SELECT * FROM puzzle_pauses WHERE puzzle_id = ?")
     .bind(puzzle.id)
     .all<PauseRow>();
+  return results;
+}
+
+async function loadTodaysEntry(db: D1Database, puzzle: PuzzleRow, today: string, pauses: PauseRow[]) {
   const { entry } = await getEntryForDay(db, puzzle.id, today, isPuzzleDay(today, parseWeekdays(puzzle), pauses));
   return entry;
+}
+
+/** Ein früheres Wort, das schon einmal Tagesrätsel war (fürs Archiv). */
+async function loadArchiveEntry(db: D1Database, puzzle: PuzzleRow, entryId: string, today: string) {
+  return db
+    .prepare("SELECT * FROM puzzle_entries WHERE id = ? AND puzzle_id = ? AND played_on IS NOT NULL AND played_on <= ?")
+    .bind(entryId, puzzle.id, today)
+    .first<EntryRow>();
 }
 
 /** Legt die Person an bzw. aktualisiert Segment und «zuletzt gesehen». */
@@ -82,20 +95,10 @@ async function recordPaywallView(db: D1Database, puzzleId: string, identity: Ide
   ]);
 }
 
-async function playerStats(db: D1Database, puzzleId: string, uid: string) {
-  const { results } = await db
-    .prepare("SELECT won FROM plays WHERE puzzle_id = ? AND uid = ? AND won IS NOT NULL ORDER BY started_at DESC LIMIT 500")
-    .bind(puzzleId, uid)
-    .all<{ won: number }>();
-  let streak = 0;
-  while (streak < results.length && results[streak].won === 1) streak++;
-  return { played: results.length, won: results.filter((r) => r.won === 1).length, streak };
-}
-
-/** Wie viele Gratis-Spiele nach den bisherigen noch übrig sind. */
+/** Wie viele Gratis-Spiele nach den bisherigen noch übrig sind (harte Paywall). */
 async function trialRemaining(db: D1Database, puzzle: PuzzleRow, uid: string) {
   const row = await db
-    .prepare("SELECT COUNT(*) AS n FROM plays WHERE puzzle_id = ? AND uid = ? AND access != 'member'")
+    .prepare("SELECT COUNT(*) AS n FROM plays WHERE puzzle_id = ? AND uid = ? AND access != 'member' AND archive = 0")
     .bind(puzzle.id, uid)
     .first<{ n: number }>();
   return Math.max(0, puzzle.trial_limit - (row?.n ?? 0));
@@ -153,7 +156,143 @@ async function readIdentity(c: Ctx, source: "query" | "body", body?: Record<stri
   return resolveIdentity(body?.id, body?.anon);
 }
 
+// ─── Member-Extras (weiche Paywall) ─────────────────────────────
+
+function graceActive(player: PlayerRow): boolean {
+  return !!player.grace_until && new Date(player.grace_until) > new Date();
+}
+
+/**
+ * Sehen Statistik, Rang und das ganze Archiv. Ist die Paywall aus oder im Testbetrieb,
+ * gibt es die Extras für alle.
+ */
+function extrasUnlocked(puzzle: PuzzleRow, identity: Identity, player: PlayerRow): boolean {
+  return identity.segment === "member" || graceActive(player) || puzzle.paywall_mode !== "on";
+}
+
+/** Zugangsart für ein neues Spiel, wenn alle spielen dürfen. */
+function freeAccessKind(identity: Identity, player: PlayerRow): AccessInfo["kind"] {
+  if (identity.segment === "member") return "member";
+  return graceActive(player) ? "grace" : "open";
+}
+
+/** Serie (sichtbar für alle) und volle Statistik der Tagesrätsel. */
+async function dailyStats(db: D1Database, puzzle: PuzzleRow, uid: string) {
+  const { results } = await db
+    .prepare(
+      `SELECT won, attempts, time_seconds FROM plays
+       WHERE puzzle_id = ? AND uid = ? AND won IS NOT NULL AND archive = 0
+       ORDER BY date DESC, started_at DESC LIMIT 1000`,
+    )
+    .bind(puzzle.id, uid)
+    .all<{ won: number; attempts: number; time_seconds: number | null }>();
+  let streak = 0;
+  while (streak < results.length && results[streak].won === 1) streak++;
+  let maxStreak = 0;
+  let run = 0;
+  for (const r of results) {
+    run = r.won === 1 ? run + 1 : 0;
+    maxStreak = Math.max(maxStreak, run);
+  }
+  const won = results.filter((r) => r.won === 1);
+  const distribution = new Array(maxAttempts(puzzle)).fill(0);
+  for (const r of won) if (r.attempts >= 1 && r.attempts <= distribution.length) distribution[r.attempts - 1]++;
+  const times = won.map((r) => r.time_seconds).filter((t): t is number => t !== null);
+  return {
+    played: results.length,
+    won: won.length,
+    winRate: results.length ? Math.round((won.length / results.length) * 100) : 0,
+    streak,
+    maxStreak,
+    distribution,
+    bestTime: times.length ? Math.min(...times) : null,
+    avgTime: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
+  };
+}
+
+/** Anteil der heutigen Spieler:innen, die schlechter waren (weniger Versuche schlagen schnellere Zeit). */
+async function rankFor(db: D1Database, play: PlayRow) {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS total,
+         SUM(CASE WHEN uid != ?1 AND (won = 0 OR attempts > ?2
+               OR (attempts = ?2 AND COALESCE(time_seconds, 1e9) > COALESCE(?3, 1e9))) THEN 1 ELSE 0 END) AS worse
+       FROM plays WHERE puzzle_id = ?4 AND entry_id = ?5 AND archive = 0 AND won IS NOT NULL`,
+    )
+    .bind(play.uid, play.attempts, play.time_seconds, play.puzzle_id, play.entry_id)
+    .first<{ total: number; worse: number | null }>();
+  const total = row?.total ?? 1;
+  const others = total - 1;
+  return { total, percent: others > 0 ? Math.round(((row?.worse ?? 0) / others) * 100) : null };
+}
+
+interface ArchiveItem {
+  id: string;
+  date: string;
+  status: "won" | "lost" | "started" | "new";
+}
+
+async function archiveInfo(
+  db: D1Database,
+  puzzle: PuzzleRow,
+  identity: Identity,
+  todaysEntryId: string | null,
+  today: string,
+  unlocked: boolean,
+) {
+  const [list, used] = await db.batch([
+    db.prepare(
+      `SELECT e.id, e.played_on AS date, p.won, p.attempts
+       FROM puzzle_entries e
+       LEFT JOIN plays p ON p.puzzle_id = e.puzzle_id AND p.entry_id = e.id AND p.uid = ?
+       WHERE e.puzzle_id = ? AND e.played_on IS NOT NULL AND e.played_on <= ? AND e.id != ?
+       ORDER BY e.played_on DESC LIMIT 365`,
+    ).bind(identity.uid, puzzle.id, today, todaysEntryId ?? ""),
+    db.prepare(
+      "SELECT COUNT(*) AS n FROM plays WHERE puzzle_id = ? AND uid = ? AND archive = 1 AND access = 'trial'",
+    ).bind(puzzle.id, identity.uid),
+  ]);
+  const items: ArchiveItem[] = (list.results as { id: string; date: string; won: number | null; attempts: number | null }[])
+    .map((r) => ({
+      id: r.id,
+      date: r.date,
+      status: r.won === 1 ? "won" : r.won === 0 ? "lost" : r.attempts !== null ? "started" : "new",
+    }));
+  const usedFree = (used.results[0] as { n: number } | undefined)?.n ?? 0;
+  // Nicht-Members dürfen im weichen Modus ein paar Archiv-Rätsel probieren (Feld «Gratis-Spiele»)
+  const freeRemaining = unlocked ? null : puzzle.paywall_style === "soft" ? Math.max(0, puzzle.trial_limit - usedFree) : 0;
+  return { unlocked, count: items.length, freeRemaining, items };
+}
+
+async function buildExtras(
+  db: D1Database,
+  puzzle: PuzzleRow,
+  identity: Identity,
+  player: PlayerRow,
+  play: PlayRow,
+  todaysEntryId: string | null,
+  today: string,
+  pauses: PauseRow[],
+) {
+  const unlocked = extrasUnlocked(puzzle, identity, player);
+  const [stats, rank, archive] = await Promise.all([
+    dailyStats(db, puzzle, identity.uid),
+    play.archive === 0 && play.won === 1 ? rankFor(db, play) : Promise.resolve(null),
+    archiveInfo(db, puzzle, identity, todaysEntryId, today, unlocked),
+  ]);
+  const next = nextPuzzleDay(today, parseWeekdays(puzzle), pauses);
+  return {
+    unlocked,
+    // Gesperrt: nur die Serie ist echt, den Rest füllt der Browser mit Platzhaltern
+    stats: unlocked ? stats : { streak: stats.streak },
+    rank: rank ? (unlocked ? rank : { total: rank.total, percent: null, locked: true }) : null,
+    nextPuzzleInSeconds: next ? Math.max(0, Math.round((zurichMidnightMs(next) - Date.now()) / 1000)) : null,
+    archive,
+  };
+}
+
 // ─── GET /api/:slug/state ───────────────────────────────────────
+// ?entry=<id> lädt ein Archiv-Rätsel statt des heutigen.
 
 api.get("/:slug/state", async (c) => {
   const db = c.env.DB;
@@ -163,7 +302,8 @@ api.get("/:slug/state", async (c) => {
   if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
 
   const today = todayZurich();
-  const [entry, player] = await Promise.all([loadTodaysEntry(db, puzzle, today), upsertPlayer(db, identity)]);
+  const pauses = await loadPauses(db, puzzle);
+  const [todaysEntry, player] = await Promise.all([loadTodaysEntry(db, puzzle, today, pauses), upsertPlayer(db, identity)]);
   const segment = messageSegment(identity.segment);
 
   const info = {
@@ -175,21 +315,45 @@ api.get("/:slug/state", async (c) => {
     maxAttempts: maxAttempts(puzzle),
     shareText: puzzle.share_text,
     weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
+    paywallStyle: puzzle.paywall_style,
   };
   const { messages, ctaUrl } = await messagesFor(db, puzzle, segment);
+
+  // Archiv-Rätsel?
+  const requested = c.req.query("entry");
+  let entry = todaysEntry;
+  let archiveDate: string | null = null;
+  if (requested && requested !== todaysEntry?.id) {
+    const archived = await loadArchiveEntry(db, puzzle, requested, today);
+    if (!archived) return c.json({ ok: false, error: "Dieses Archiv-Rätsel gibt es nicht." }, 404);
+    entry = archived;
+    archiveDate = archived.played_on;
+  }
+
   if (!entry) {
     return c.json({ ok: true, puzzle: info, segment, available: false, messages, ctaUrl });
   }
 
   const play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
+  const graceUsed = player.grace_used_at
+    && Date.now() - new Date(player.grace_used_at).getTime() < GRACE_COOLDOWN_DAYS * 86400_000;
+  const base = { trialRemaining: null, nextFree: null, graceUntil: null };
+
   let access: AccessInfo;
   if (play) {
     access = {
+      ...base,
       kind: play.access as AccessInfo["kind"],
-      trialRemaining: play.access === "trial" ? await trialRemaining(db, puzzle, identity.uid) : null,
-      nextFree: null,
-      graceUntil: null,
+      trialRemaining: play.access === "trial" && !archiveDate ? await trialRemaining(db, puzzle, identity.uid) : null,
     };
+  } else if (archiveDate) {
+    const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+    access = arch.unlocked
+      ? { ...base, kind: freeAccessKind(identity, player) }
+      : arch.freeRemaining ? { ...base, kind: "trial", trialRemaining: arch.freeRemaining - 1 }
+      : { ...base, kind: "blocked" };
+  } else if (puzzle.paywall_style === "soft") {
+    access = { ...base, kind: freeAccessKind(identity, player) };
   } else {
     access = await computeAccess(db, puzzle, player, identity.segment, today);
     if (access.kind === "blocked" || access.kind === "shadow") {
@@ -199,22 +363,36 @@ api.get("/:slug/state", async (c) => {
     if (access.kind === "shadow") access = { ...access, kind: "open", nextFree: null };
   }
 
-  const graceUsed = player.grace_used_at
-    && Date.now() - new Date(player.grace_used_at).getTime() < GRACE_COOLDOWN_DAYS * 86400_000;
-
+  const finished = play && play.won !== null;
   return c.json({
     ok: true,
     puzzle: info,
     segment,
     available: true,
     wordId: entry.id,
+    archiveDate,
     play: publicPlay(play, entry),
     access,
     graceAvailable: !graceUsed,
-    stats: await playerStats(db, puzzle.id, identity.uid),
+    extras: finished ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
     messages,
     ctaUrl,
   });
+});
+
+// ─── GET /api/:slug/archive ─────────────────────────────────────
+
+api.get("/:slug/archive", async (c) => {
+  const db = c.env.DB;
+  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  if (!puzzle) return c.json({ ok: false, error: "Dieses Rätsel gibt es nicht." }, 404);
+  const identity = await readIdentity(c, "query");
+  if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
+  const today = todayZurich();
+  const pauses = await loadPauses(db, puzzle);
+  const [todaysEntry, player] = await Promise.all([loadTodaysEntry(db, puzzle, today, pauses), upsertPlayer(db, identity)]);
+  const archive = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+  return c.json({ ok: true, archive });
 });
 
 // ─── POST /api/:slug/guess ──────────────────────────────────────
@@ -229,10 +407,19 @@ api.post("/:slug/guess", async (c) => {
   if (!identity) return c.json({ error: "Ungültige Anfrage." }, 400);
 
   const today = todayZurich();
-  const entry = await loadTodaysEntry(db, puzzle, today);
-  if (!entry) return c.json({ error: "Aktuell ist kein Rätsel verfügbar." }, 503);
-  if (body.wordId && body.wordId !== entry.id) {
-    return c.json({ error: "Es gibt ein neues Rätsel. Bitte Seite neu laden.", reload: true }, 409);
+  const pauses = await loadPauses(db, puzzle);
+  const todaysEntry = await loadTodaysEntry(db, puzzle, today, pauses);
+  const isArchive = body.archive === true;
+  let entry: EntryRow | null;
+  if (isArchive) {
+    entry = typeof body.wordId === "string" ? await loadArchiveEntry(db, puzzle, body.wordId, today) : null;
+    if (!entry || entry.id === todaysEntry?.id) return c.json({ error: "Dieses Archiv-Rätsel gibt es nicht.", reload: true }, 409);
+  } else {
+    entry = todaysEntry;
+    if (!entry) return c.json({ error: "Aktuell ist kein Rätsel verfügbar." }, 503);
+    if (body.wordId && body.wordId !== entry.id) {
+      return c.json({ error: "Es gibt ein neues Rätsel. Bitte Seite neu laden.", reload: true }, 409);
+    }
   }
 
   const len = wordLength(puzzle);
@@ -248,16 +435,26 @@ api.post("/:slug/guess", async (c) => {
   let play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
 
   if (!play) {
-    const access = await computeAccess(db, puzzle, player, identity.segment, today);
-    if (access.kind === "blocked") {
-      await recordPaywallView(db, puzzle.id, identity, today, false);
-      return c.json({ paywall: true, access }, 402);
+    let kind: AccessInfo["kind"];
+    if (isArchive) {
+      const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+      kind = arch.unlocked ? freeAccessKind(identity, player) : arch.freeRemaining ? "trial" : "blocked";
+      if (kind === "blocked") return c.json({ archiveLocked: true }, 402);
+    } else if (puzzle.paywall_style === "soft") {
+      kind = freeAccessKind(identity, player);
+    } else {
+      const access = await computeAccess(db, puzzle, player, identity.segment, today);
+      if (access.kind === "blocked") {
+        await recordPaywallView(db, puzzle.id, identity, today, false);
+        return c.json({ paywall: true, access }, 402);
+      }
+      kind = access.kind;
     }
     await db
       .prepare(
-        "INSERT OR IGNORE INTO plays (puzzle_id, uid, entry_id, date, segment, access) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO plays (puzzle_id, uid, entry_id, date, segment, access, archive) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(puzzle.id, identity.uid, entry.id, today, identity.segment, access.kind)
+      .bind(puzzle.id, identity.uid, entry.id, today, identity.segment, kind, isArchive ? 1 : 0)
       .run();
     play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
     if (!play) return c.json({ error: "Spiel konnte nicht gestartet werden." }, 500);
@@ -288,15 +485,41 @@ api.post("/:slug/guess", async (c) => {
     .run();
   if (res.meta.changes !== 1) return c.json({ error: "Bitte Seite neu laden.", reload: true }, 409);
 
+  const done: PlayRow = { ...play, attempts, won: finished ? (solved ? 1 : 0) : null, time_seconds: timeSeconds };
   return c.json({
     validWord: true,
     feedback,
     solved,
     finished,
     solution: finished ? entry.solution : null,
-    stats: finished ? await playerStats(db, puzzle.id, identity.uid) : null,
-    trialRemaining: play.access === "trial" && attempts === 1 ? await trialRemaining(db, puzzle, identity.uid) : null,
+    extras: finished ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
+    trialRemaining:
+      play.access === "trial" && !isArchive && attempts === 1 ? await trialRemaining(db, puzzle, identity.uid) : null,
   });
+});
+
+// ─── POST /api/:slug/teaser (Member-Teaser gesehen/angeklickt) ──
+
+const TEASER_KINDS = ["stats", "rank", "archive", "countdown", "cta"];
+
+api.post("/:slug/teaser", async (c) => {
+  const db = c.env.DB;
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  const identity = body ? resolveIdentity(body.id, body.anon) : null;
+  if (!body || !identity) return c.json({ ok: false }, 400);
+  const kinds = (Array.isArray(body.kinds) ? body.kinds : [body.kind]).filter(
+    (k): k is string => typeof k === "string" && TEASER_KINDS.includes(k),
+  );
+  const action = body.action === "click" ? "click" : "view";
+  if (kinds.length === 0) return c.json({ ok: false }, 400);
+  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  if (!puzzle) return c.json({ ok: false }, 404);
+  const today = todayZurich();
+  await db.batch(kinds.map((kind) =>
+    db.prepare("INSERT OR IGNORE INTO teaser_events (puzzle_id, uid, date, segment, kind, action) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(puzzle.id, identity.uid, today, identity.segment, kind, action),
+  ));
+  return c.json({ ok: true });
 });
 
 // ─── POST /api/:slug/grace («Ich bin schon Member») ─────────────

@@ -63,6 +63,7 @@
     animating: false,
     blocked: false,
     timeSeconds: null,
+    archiveDate: null, // gesetzt, wenn ein Archiv-Rätsel läuft
   };
 
   const $ = (id) => document.getElementById(id);
@@ -198,7 +199,8 @@
   function renderHint(trialRemaining) {
     const hintEl = $("hint");
     const msg = pick(cfg.messages.trial_hint);
-    if (cfg.access && cfg.access.kind === "trial" && trialRemaining !== null && trialRemaining <= 5 && msg) {
+    const hardTrial = cfg.puzzle.paywallStyle === "hard" && !state.archiveDate;
+    if (hardTrial && cfg.access && cfg.access.kind === "trial" && trialRemaining !== null && trialRemaining <= 5 && msg) {
       hintEl.innerHTML = "";
       const span = document.createElement("span");
       span.textContent = fill(msg.text, { rest: trialRemaining });
@@ -247,11 +249,11 @@
     return state.board.map((row) => row.feedback.map((f) => emoji[f]).join(" ")).join("\n");
   }
 
-  function showResult(stats) {
+  function showResult(extras) {
     const won = state.won;
     const box = $("resultMessage");
     const msg = pick(won ? cfg.messages.win : cfg.messages.lose);
-    const streak = stats ? stats.streak : 0;
+    const streak = extras && extras.stats ? extras.stats.streak : 0;
 
     if (won) {
       const title = pick(cfg.messages.win_title);
@@ -260,7 +262,8 @@
       $("resultSubtitle").append("Gelöst in ");
       const strong = document.createElement("strong");
       strong.textContent = formatDuration(state.timeSeconds);
-      $("resultSubtitle").append(strong, " · 🔥 Serie: " + streak);
+      $("resultSubtitle").append(strong);
+      if (!state.archiveDate) $("resultSubtitle").append(" · 🔥 Serie: " + streak);
     } else {
       $("resultTitle").textContent = "Leider verloren 😔";
       $("resultSubtitle").innerHTML = "";
@@ -290,7 +293,8 @@
     $("shareGrid").style.fontSize = Math.max(14, 22 - (state.board.length - 1) * 1.4) + "px";
     $("shareRow").classList.toggle("hidden", !won);
     const shareText =
-      cfg.puzzle.name + " ⏱ " + formatDuration(state.timeSeconds) + "\n" + grid +
+      cfg.puzzle.name + (state.archiveDate ? " (" + shortDate(state.archiveDate) + ")" : "") +
+      " ⏱ " + formatDuration(state.timeSeconds) + "\n" + grid +
       (cfg.puzzle.shareText ? "\n\n" + cfg.puzzle.shareText : "");
     $("shareWhatsapp").onclick = () => {
       // api.whatsapp.com statt wa.me: wa.me zeigt auf WhatsApp Web Emojis teils als «�»
@@ -305,8 +309,308 @@
       }
       setTimeout(() => { $("copyFeedback").textContent = ""; }, 2000);
     };
+    renderExtras(extras);
     $("resultModal").classList.remove("hidden");
+    $("resultModal").querySelector(".modal").scrollTop = 0;
   }
+
+  // ---- Member-Extras: Statistik, Rang, Countdown, Archiv ----
+  // Nicht-Members sehen dieselben Bausteine verschwommen. Die echten Zahlen schickt der
+  // Server dann gar nicht erst; unter dem Blur stehen Platzhalter.
+  const FAKE_STATS = { played: 37, winRate: 89, maxStreak: 14, distribution: [1, 4, 11, 9, 5, 2], bestTime: 71, avgTime: 164 };
+  let countdownTimer = null;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  function shortDate(date) {
+    const d = new Date(date + "T12:00:00Z");
+    return WEEKDAYS[(d.getUTCDay() + 6) % 7].slice(0, 2) + " " + d.getUTCDate() + "." + (d.getUTCMonth() + 1) + ".";
+  }
+
+  function track(kinds, action) {
+    if (!kinds.length) return;
+    fetch(API + "/teaser", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: identity.id, anon: identity.anon, kinds: kinds, action: action }),
+    }).catch(() => {});
+  }
+
+  function lockPill(kind) {
+    const pill = el("span", "lock-pill", "🔒 Für Members");
+    pill.addEventListener("click", () => teaserClick(kind));
+    return pill;
+  }
+
+  /** Klick auf etwas Gesperrtes: zählen und zum Member-Kasten springen. */
+  function teaserClick(kind) {
+    track([kind], "click");
+    const cta = document.querySelector("#resultModal .cta-box") || document.querySelector("#archiveModal .cta-box");
+    if (!cta) return;
+    cta.scrollIntoView({ behavior: "smooth", block: "center" });
+    cta.classList.add("flash");
+    setTimeout(() => cta.classList.remove("flash"), 900);
+  }
+
+  function makeLocked(node, kind) {
+    node.classList.add("locked");
+    node.addEventListener("click", () => teaserClick(kind));
+    return node;
+  }
+
+  function section(title, lockedKind) {
+    const box = el("div", "extra");
+    const h = el("h3", null, title);
+    if (lockedKind) h.appendChild(lockPill(lockedKind));
+    box.appendChild(h);
+    return box;
+  }
+
+  function renderRank(rank, unlocked) {
+    const box = section("Dein Rang heute", unlocked ? null : "rank");
+    const p = el("p");
+    if (unlocked && rank.percent === null) {
+      p.textContent = "Du bist unter den Ersten, die das heutige Rätsel gelöst haben. 🏅";
+    } else if (unlocked && rank.percent === 100) {
+      p.textContent = "Du bist heute an der Spitze: niemand der " + rank.total + " Spieler:innen war besser. 🏆";
+    } else {
+      p.append("Du warst besser als ");
+      const pct = el("span", "rank-pct" + (unlocked ? "" : " blur"), (unlocked ? rank.percent : 73) + " %");
+      p.append(pct, " der " + rank.total + " Spieler:innen heute.");
+      if (!unlocked) makeLocked(p, "rank");
+    }
+    box.appendChild(p);
+    return box;
+  }
+
+  function renderStats(stats, unlocked) {
+    const s = unlocked ? stats : Object.assign({}, FAKE_STATS, { streak: stats.streak });
+    const box = section("Deine Statistik", unlocked ? null : "stats");
+    const grid = el("div", "stat-grid");
+    [
+      [s.played, "Gespielt", true],
+      [s.winRate + "%", "Gewinn-quote", true],
+      [s.streak, "Serie", false], // die Serie sehen alle
+      [s.maxStreak, "Beste Serie", true],
+    ].forEach(([value, label, lockable]) => {
+      const cell = el("div");
+      cell.append(el("strong", lockable && !unlocked ? "blur" : "", String(value)), el("span", null, label));
+      grid.appendChild(cell);
+    });
+    box.appendChild(grid);
+
+    const dist = el("div", "dist" + (unlocked ? "" : " blur"));
+    const maxCount = Math.max(1, ...s.distribution);
+    const lastAttempts = state.won && !state.archiveDate ? state.board.length : null;
+    s.distribution.slice(0, state.maxAttempts).forEach((n, i) => {
+      const row = el("div", "dist-row");
+      const bar = el("div", "dist-bar" + (lastAttempts === i + 1 ? " best" : ""), String(n));
+      bar.style.width = Math.max(8, Math.round((n / maxCount) * 100)) + "%";
+      row.append(el("span", null, String(i + 1)), bar);
+      dist.appendChild(row);
+    });
+    box.appendChild(dist);
+
+    const times = el("div", "stat-times" + (unlocked ? "" : " blur"));
+    times.append("Bestzeit ", el("strong", null, formatDuration(s.bestTime)), " · Ø ", el("strong", null, formatDuration(s.avgTime)));
+    box.appendChild(times);
+    if (!unlocked) makeLocked(box, "stats");
+    return box;
+  }
+
+  function formatCountdown(seconds) {
+    const s = Math.max(0, seconds);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return (h >= 24 ? Math.floor(h / 24) + "T " + String(h % 24).padStart(2, "0") : String(h).padStart(2, "0")) +
+      ":" + String(m).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  function renderCountdown(seconds) {
+    const box = section("Nächstes Rätsel");
+    const clock = el("div", "countdown", formatCountdown(seconds));
+    box.append(clock, el("div", "countdown-label", "bis zum nächsten Wort"));
+    const endAt = Date.now() + seconds * 1000;
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      const left = Math.round((endAt - Date.now()) / 1000);
+      clock.textContent = formatCountdown(left);
+      if (left <= 0) {
+        clearInterval(countdownTimer);
+        clock.textContent = "Jetzt da!";
+      }
+    }, 1000);
+    return box;
+  }
+
+  function archivePlayable(archive, item) {
+    return archive.unlocked || item.status !== "new" || (archive.freeRemaining || 0) > 0;
+  }
+
+  function archiveTile(archive, item) {
+    const playable = archivePlayable(archive, item);
+    const tile = el("button", "arch-tile " + (playable ? item.status : "lockedtile"));
+    tile.type = "button";
+    const d = new Date(item.date + "T12:00:00Z");
+    tile.append(
+      el("small", null, WEEKDAYS[(d.getUTCDay() + 6) % 7].slice(0, 2)),
+      el("b", null, d.getUTCDate() + "." + (d.getUTCMonth() + 1) + "."),
+      el("span", "st", !playable ? "🔒" : item.status === "won" ? "✓" : item.status === "lost" ? "✗" : item.status === "started" ? "…" : "▶"),
+    );
+    tile.addEventListener("click", () => {
+      if (playable) playArchive(item.id);
+      else teaserClick("archive");
+    });
+    return tile;
+  }
+
+  function archiveLead(archive) {
+    if (archive.unlocked) return "Keine Lust zu warten? Spiel weiter im Archiv.";
+    if (archive.freeRemaining > 0) {
+      return "Keine Lust zu warten? Probier " + (archive.freeRemaining === 1 ? "ein Archiv-Rätsel" : archive.freeRemaining + " Archiv-Rätsel") + " gratis.";
+    }
+    return "Keine Lust zu warten? Members spielen sofort weiter: " + archive.count + " Rätsel im Archiv.";
+  }
+
+  function renderArchiveStrip(archive) {
+    const box = section("Archiv · " + archive.count + " Rätsel", archive.unlocked || archive.freeRemaining > 0 ? null : "archive");
+    box.appendChild(el("p", null, archiveLead(archive)));
+    const strip = el("div", "archive-strip");
+    archive.items.slice(0, 5).forEach((item) => strip.appendChild(archiveTile(archive, item)));
+    box.appendChild(strip);
+    const all = el("button", "text-btn", "Alle " + archive.count + " Rätsel ansehen");
+    all.type = "button";
+    all.addEventListener("click", openArchive);
+    box.appendChild(all);
+    return box;
+  }
+
+  function memberCta(archiveCount) {
+    const msg = pick(cfg.messages.paywall) || {
+      title: "Mehr rätseln mit einer Membership",
+      text: "Als Member spielst du alle {archiv} Rätsel im Archiv, siehst deine ganze Statistik und wie du im Vergleich zu allen anderen abschneidest.",
+      buttonText: cfg.ctaUrl ? "Member werden" : null,
+      buttonUrl: cfg.ctaUrl,
+    };
+    const vars = { archiv: String(archiveCount), naechstesGratis: "" };
+    const box = el("div", "cta-box");
+    if (msg.title) box.appendChild(el("h4", null, fill(msg.title, vars)));
+    box.appendChild(el("p", null, fill(msg.text, vars)));
+    if (msg.buttonText && msg.buttonUrl) {
+      const a = el("a", "paywall-btn", msg.buttonText);
+      a.href = msg.buttonUrl;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.addEventListener("click", () => track(["cta"], "click"));
+      box.appendChild(a);
+    }
+    if (cfg.graceAvailable) {
+      const grace = el("button", "link-btn", "Ich bin schon Member");
+      grace.type = "button";
+      grace.addEventListener("click", () => activateGrace(grace, box));
+      box.appendChild(grace);
+    }
+    return box;
+  }
+
+  async function activateGrace(button, box) {
+    button.disabled = true;
+    try {
+      const res = await fetch(API + "/grace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(identity),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        $("resultModal").classList.add("hidden");
+        $("archiveModal").classList.add("hidden");
+        await load(state.archiveDate ? state.wordId : null);
+        setMessage("Für 48 Stunden freigeschaltet. Viel Spass!", "");
+        return;
+      }
+      box.appendChild(el("p", "grace-msg", data.error || "Das hat nicht geklappt."));
+    } catch (e) {
+      box.appendChild(el("p", "grace-msg", "Verbindung fehlgeschlagen."));
+    }
+    button.disabled = false;
+  }
+
+  function renderExtras(extras) {
+    const root = $("extras");
+    root.innerHTML = "";
+    if (!extras) return;
+    const unlocked = extras.unlocked;
+    const seen = [];
+    if (extras.rank) {
+      root.appendChild(renderRank(extras.rank, unlocked));
+      seen.push("rank");
+    }
+    if (!state.archiveDate) {
+      root.appendChild(renderStats(extras.stats, unlocked));
+      seen.push("stats");
+    }
+    if (extras.nextPuzzleInSeconds !== null && extras.nextPuzzleInSeconds !== undefined) {
+      root.appendChild(renderCountdown(extras.nextPuzzleInSeconds));
+      seen.push("countdown");
+    }
+    if (extras.archive && extras.archive.count > 0) {
+      root.appendChild(renderArchiveStrip(extras.archive));
+      seen.push("archive");
+    }
+    if (!unlocked) {
+      root.appendChild(memberCta(extras.archive ? extras.archive.count : 0));
+      seen.push("cta");
+      track(seen, "view");
+    }
+  }
+
+  // ---- Archiv ----
+  async function openArchive() {
+    $("resultModal").classList.add("hidden");
+    $("archiveGrid").innerHTML = "";
+    $("archiveCta").innerHTML = "";
+    $("archiveSubtitle").textContent = "Wird geladen …";
+    $("archiveModal").classList.remove("hidden");
+    let archive;
+    try {
+      const qs = new URLSearchParams({ id: identity.id, anon: identity.anon });
+      const res = await fetch(API + "/archive?" + qs.toString());
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error();
+      archive = data.archive;
+    } catch (e) {
+      $("archiveSubtitle").textContent = "Das Archiv konnte nicht geladen werden.";
+      return;
+    }
+    if (archive.count === 0) {
+      $("archiveSubtitle").textContent = "Noch keine früheren Rätsel. Schau morgen wieder vorbei!";
+      return;
+    }
+    $("archiveSubtitle").textContent = archive.count + " frühere Rätsel. " + archiveLead(archive).replace("Keine Lust zu warten? ", "");
+    if (!archive.unlocked) {
+      $("archiveCta").appendChild(memberCta(archive.count));
+      track(["archive", "cta"], "view");
+    }
+    archive.items.forEach((item) => $("archiveGrid").appendChild(archiveTile(archive, item)));
+  }
+
+  function playArchive(entryId) {
+    $("resultModal").classList.add("hidden");
+    $("archiveModal").classList.add("hidden");
+    setMessage("");
+    load(entryId);
+  }
+
+  $("archiveBtn").addEventListener("click", openArchive);
+  $("closeArchive").addEventListener("click", () => $("archiveModal").classList.add("hidden"));
+  $("archiveModal").addEventListener("click", (e) => { if (e.target === $("archiveModal")) $("archiveModal").classList.add("hidden"); });
+  $("backToToday").addEventListener("click", () => { setMessage(""); load(null); });
 
   $("closeResult").addEventListener("click", () => $("resultModal").classList.add("hidden"));
 
@@ -400,6 +704,10 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!$("archiveModal").classList.contains("hidden")) {
+      if (e.key === "Escape") $("archiveModal").classList.add("hidden");
+      return;
+    }
     if (helpOpen()) {
       if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); hideHelp(); }
       return;
@@ -430,6 +738,7 @@
           id: identity.id,
           anon: identity.anon,
           wordId: state.wordId,
+          archive: !!state.archiveDate,
           guess: guess,
           elapsedSeconds: elapsedSeconds(),
         }),
@@ -441,6 +750,11 @@
       return;
     }
 
+    if (res.status === 402 && data.archiveLocked) {
+      state.animating = false;
+      openArchive();
+      return;
+    }
     if (res.status === 402 && data.paywall) {
       state.animating = false;
       showPaywall(data.access);
@@ -476,7 +790,7 @@
       state.timeSeconds = elapsedSeconds();
       renderBoard();
       renderKeyboard();
-      showResult(data.stats);
+      showResult(data.extras);
       return;
     }
     renderBoard();
@@ -484,10 +798,11 @@
   }
 
   // ---- Laden ----
-  async function load() {
+  async function load(entryId) {
     let data;
     try {
       const qs = new URLSearchParams({ id: identity.id, anon: identity.anon });
+      if (entryId) qs.set("entry", entryId);
       const res = await fetch(API + "/state?" + qs.toString());
       data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "Fehler");
@@ -506,6 +821,9 @@
     state.keyStates = {};
     state.finished = false;
     state.blocked = false;
+    state.archiveDate = data.archiveDate || null;
+    $("archiveBar").classList.toggle("hidden", !state.archiveDate);
+    if (state.archiveDate) $("archiveBarText").textContent = "Archiv-Rätsel vom " + formatNextFree(state.archiveDate);
 
     if (!data.available) {
       renderBoard();
@@ -528,9 +846,10 @@
     renderHint(data.access ? data.access.trialRemaining : null);
 
     if (!data.play && data.access && data.access.kind === "blocked") {
-      showPaywall(data.access);
+      if (state.archiveDate) openArchive();
+      else showPaywall(data.access);
     } else if (state.finished) {
-      showResult(data.stats);
+      showResult(data.extras);
     } else if (!data.play && !storeGet(HELP_SEEN_KEY)) {
       // Beim allerersten Besuch einmal von selbst zeigen
       showHelp();

@@ -84,3 +84,13 @@ export function projectDates(
   }
   return dates;
 }
+
+/** Nächster Rätseltag nach `today` (oder null, wenn in einem Jahr keiner kommt). */
+export function nextPuzzleDay(today: string, weekdays: number[], pauses: PauseRow[]): string | null {
+  let day = addDays(today, 1);
+  for (let i = 0; i < 366; i++) {
+    if (isPuzzleDay(day, weekdays, pauses)) return day;
+    day = addDays(day, 1);
+  }
+  return null;
+}

@@ -10,6 +10,7 @@ export interface Env {
 
 export type PuzzleType = "wordle";
 export type PaywallMode = "off" | "shadow" | "on";
+export type PaywallStyle = "soft" | "hard";
 export type Segment = "all" | "member" | "nonmember" | "former";
 export type Slot = "win_title" | "win" | "lose" | "trial_hint" | "paywall";
 
@@ -24,6 +25,7 @@ export interface PuzzleRow {
   accent_color: string | null;
   weekdays: string;
   paywall_mode: PaywallMode;
+  paywall_style: PaywallStyle;
   trial_limit: number;
   weekly_free: number;
   membership_url: string | null;
@@ -79,5 +81,5 @@ export const SLOTS: { id: Slot; label: string; hint: string; button: boolean; ti
   { id: "win", label: "Sprüche bei Sieg", hint: "Pro Sieg wird einer zufällig gezogen. Optional mit Button.", button: true, title: false },
   { id: "lose", label: "Sprüche bei Niederlage", hint: "Pro Niederlage wird einer zufällig gezogen. Optional mit Button.", button: true, title: false },
   { id: "trial_hint", label: "Trial-Hinweis", hint: "Erscheint, wenn noch 5 oder weniger Gratis-Rätsel übrig sind. Platzhalter: {rest} = Gratis-Rätsel nach dem heutigen", button: true, title: false, memberOnlyHidden: true },
-  { id: "paywall", label: "Paywall", hint: "Nach Ablauf des Trials, wenn auch das Wochenrätsel gespielt ist. Platzhalter: {naechstesGratis} = z.B. «Montag, 19. Oktober»", button: true, title: true, memberOnlyHidden: true },
+  { id: "paywall", label: "Paywall / Member-Teaser", hint: "Weiche Paywall: Kasten unter den gesperrten Extras im Ergebnis (Platzhalter {archiv} = Anzahl Archiv-Rätsel). Harte Paywall: Sperre nach Ablauf des Trials (Platzhalter {naechstesGratis} = z.B. «Montag, 19. Oktober»).", button: true, title: true, memberOnlyHidden: true },
 ];

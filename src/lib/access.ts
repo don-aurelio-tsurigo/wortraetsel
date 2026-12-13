@@ -58,7 +58,7 @@ export async function computeAccess(
         .prepare(
           `SELECT COUNT(*) AS total,
              SUM(CASE WHEN date >= ? AND access IN ('weekly', 'shadow') THEN 1 ELSE 0 END) AS weekly
-           FROM plays WHERE puzzle_id = ? AND uid = ? AND access != 'member'`,
+           FROM plays WHERE puzzle_id = ? AND uid = ? AND access != 'member' AND archive = 0`,
         )
         .bind(weekStart(today), puzzle.id, uid)
         .first<{ total: number; weekly: number | null }>()
