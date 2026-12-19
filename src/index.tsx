@@ -1,10 +1,14 @@
 import { Hono } from "hono";
+import { trimTrailingSlash } from "hono/trailing-slash";
 import { admin } from "./admin/routes";
 import { api } from "./game/api";
 import { GamePage, NotFoundPage } from "./game/page";
 import type { Env, PuzzleRow } from "./lib/types";
 
 const app = new Hono<{ Bindings: Env }>();
+
+// «/admin/» oder «/zueribriefing/» mit Schrägstrich am Ende auf die Adresse ohne umleiten
+app.use(trimTrailingSlash());
 
 app.route("/admin", admin);
 app.route("/api", api);
