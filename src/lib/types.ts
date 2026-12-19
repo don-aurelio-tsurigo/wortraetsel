@@ -88,6 +88,20 @@ export interface ActionRow {
   active: number;
   created_at: string;
   updated_at: string;
+  prize_enabled: number;
+  prize_label: string | null;
+  prize_where: string | null;
+}
+
+export interface VoucherRow {
+  id: string;
+  action_id: string;
+  puzzle_id: string;
+  uid: string;
+  day: string;
+  code: string;
+  created_at: string;
+  redeemed_at: string | null;
 }
 
 export type ListLanguage = "de" | "en" | "other";

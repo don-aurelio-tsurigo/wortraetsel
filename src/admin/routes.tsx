@@ -1264,6 +1264,25 @@ const ActionForm: FC<{ puzzle: PuzzleRow; action: ActionRow | null; msgs: Messag
       <label>Farbe <span class="hint">ersetzt an diesen Tagen die Akzentfarbe, z.B. #d4881f; leer = wie immer</span></label>
       <input type="text" name="accent_color" value={a?.accent_color ?? ""} placeholder="#d4881f" style="max-width: 160px" />
 
+      <h3>Gutschein</h3>
+      <label class="check">
+        <input type="checkbox" name="prize_enabled" value="1" checked={!!a?.prize_enabled} /> Wer das Rätsel löst, bekommt einen Gutschein
+      </label>
+      <p class="hint" style="margin-top: 4px">
+        Nur wer über den Newsletter-Link spielt, einer pro Person und Tag, gültig nur an diesem Tag, nicht im Archiv.
+        Eingelöst wird an der Theke per Wischen auf dem Handy, danach ist er verbraucht.
+      </p>
+      <div class="row">
+        <div>
+          <label>Was gibt es? <span class="hint">erscheint gross auf dem Gutschein</span></label>
+          <input type="text" name="prize_label" value={a?.prize_label ?? ""} placeholder="1 Gipfeli" />
+        </div>
+        <div>
+          <label>Wo einlösen?</label>
+          <input type="text" name="prize_where" value={a?.prize_where ?? ""} placeholder="In allen Filialen von Bäckerei Beispiel" />
+        </div>
+      </div>
+
       <h3>Sprüche</h3>
       <p class="hint" style="margin-top: 0">
         Ersetzen an diesen Tagen die zufälligen Sprüche. Leere Felder = wie immer zufällig.
@@ -1339,6 +1358,7 @@ admin.get("/p/:id/actions", async (c) => {
                 <div class="hint">
                   {ACTION_AUDIENCES[a.audience]}
                   {a.partner_name ? ` · ${a.partner_label || "präsentiert von"} ${a.partner_name}` : ""}
+                  {a.prize_enabled ? ` · 🎟 Gutschein: ${a.prize_label ?? ""}` : ""}
                   {" · "}nächste: {next.length ? next.map((d) => formatDateCH(d)).join(", ") : "keine"}
                 </div>
               </div>
@@ -1396,12 +1416,34 @@ admin.get("/p/:id/actions/:actionId", async (c) => {
   if (!action) return c.notFound();
   const { results: msgs } = await c.env.DB.prepare("SELECT * FROM puzzle_messages WHERE action_id = ?")
     .bind(action.id).all<MessageRow>();
+  const { results: voucherDays } = await c.env.DB.prepare(
+    `SELECT day, COUNT(*) AS issued, COUNT(redeemed_at) AS redeemed FROM action_vouchers
+     WHERE action_id = ? GROUP BY day ORDER BY day DESC LIMIT 20`,
+  ).bind(action.id).all<{ day: string; issued: number; redeemed: number }>();
   return c.html(
     <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
       <PuzzleHeader puzzle={puzzle} tab="actions" />
       <Flash {...flashFrom(c)} />
       <p><a href={`/admin/p/${puzzle.id}/actions`}>← alle Aktionen</a></p>
       <ActionForm puzzle={puzzle} action={action} msgs={msgs} />
+      {action.prize_enabled || voucherDays.length ? (
+        <div class="card">
+          <h2 style="margin-top: 0">Gutscheine</h2>
+          {voucherDays.length === 0 ? <p>Noch keine ausgegeben.</p> : (
+            <table>
+              <thead><tr><th>Tag</th><th>ausgegeben</th><th>eingelöst</th><th>Quote</th></tr></thead>
+              <tbody>
+                {voucherDays.map((d) => (
+                  <tr>
+                    <td>{formatDateCH(d.day)}</td><td>{d.issued}</td><td>{d.redeemed}</td>
+                    <td>{d.issued ? Math.round((d.redeemed / d.issued) * 100) : 0} %</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : null}
     </Layout>,
   );
 });
@@ -1447,6 +1489,8 @@ async function saveAction(c: Ctx, puzzle: PuzzleRow, existing: ActionRow | null)
     }
   }
 
+  if (one("prize_enabled") === "1" && !one("prize_label")) return back(c, self, { err: "Bitte angeben, was es gibt (z.B. «1 Gipfeli»)." });
+
   const id = existing?.id ?? crypto.randomUUID();
   let logoKey = existing?.partner_logo_key ?? null;
   const logo = Array.isArray(body.logo) ? body.logo[0] : body.logo;
@@ -1464,6 +1508,7 @@ async function saveAction(c: Ctx, puzzle: PuzzleRow, existing: ActionRow | null)
   const values = [
     name, one("emoji") || null, JSON.stringify(weekdays), start, end, JSON.stringify([...new Set(skip)].sort()), audience,
     one("partner_label") || null, one("partner_name") || null, partnerUrl.url, logoKey, color, one("active") === "1" ? 1 : 0,
+    one("prize_enabled") === "1" ? 1 : 0, one("prize_label") || null, one("prize_where") || null,
   ];
   const db = c.env.DB;
   const stmts: D1PreparedStatement[] = [
@@ -1471,12 +1516,13 @@ async function saveAction(c: Ctx, puzzle: PuzzleRow, existing: ActionRow | null)
       ? db.prepare(
           `UPDATE puzzle_actions SET name = ?, emoji = ?, weekdays = ?, start_date = ?, end_date = ?, skip_dates = ?, audience = ?,
              partner_label = ?, partner_name = ?, partner_url = ?, partner_logo_key = ?, accent_color = ?, active = ?,
-             updated_at = datetime('now') WHERE id = ?`,
+             prize_enabled = ?, prize_label = ?, prize_where = ?, updated_at = datetime('now') WHERE id = ?`,
         ).bind(...values, id)
       : db.prepare(
           `INSERT INTO puzzle_actions (name, emoji, weekdays, start_date, end_date, skip_dates, audience,
-             partner_label, partner_name, partner_url, partner_logo_key, accent_color, active, id, puzzle_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             partner_label, partner_name, partner_url, partner_logo_key, accent_color, active,
+             prize_enabled, prize_label, prize_where, id, puzzle_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(...values, id, puzzle.id),
     // Sprüche der Aktion neu schreiben
     db.prepare("DELETE FROM puzzle_messages WHERE action_id = ?").bind(id),
@@ -1526,6 +1572,7 @@ admin.post("/p/:id/actions/:actionId/delete", async (c) => {
   if (action.partner_logo_key) await c.env.FILES.delete(action.partner_logo_key);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM puzzle_messages WHERE action_id = ?").bind(action.id),
+    c.env.DB.prepare("DELETE FROM action_vouchers WHERE action_id = ?").bind(action.id),
     c.env.DB.prepare("DELETE FROM puzzle_actions WHERE id = ?").bind(action.id),
     touch(c.env.DB, puzzle.id),
   ]);

@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "29";
+const ASSET_VERSION = "31";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -84,6 +84,8 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
               <p id="resultMessageText"></p>
               <a class="message-btn hidden" id="resultMessageBtn" href="#" target="_blank" rel="noopener"></a>
             </div>
+            {/* Gutschein einer Aktion, z.B. «Du hast 1 Gipfeli gewonnen» (füllt game.js) */}
+            <div class="voucher-box hidden" id="voucherBox"></div>
             <div class="share-grid" id="shareGrid"></div>
             <div class="icon-btn-row" id="shareRow">
               <button class="icon-btn whatsapp" id="shareWhatsapp" title="Via WhatsApp teilen" aria-label="Via WhatsApp teilen">

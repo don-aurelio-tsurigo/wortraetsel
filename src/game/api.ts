@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { actionForDay } from "../lib/actions";
 import { checkPreviewToken } from "../lib/auth";
+import { issueVoucher, voucherUrl } from "../lib/vouchers";
 import { computeAccess, GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
 import { todayZurich, zurichMidnightMs } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
@@ -143,6 +144,19 @@ function publicAction(puzzle: PuzzleRow, a: ActionRow | null) {
   };
 }
 
+/**
+ * Gutschein für den heutigen Sieg. Nur mit Newsletter-Link; anonyme Gewinner:innen erfahren,
+ * dass es ihn über den Newsletter gibt.
+ */
+async function voucherFor(db: D1Database, action: ActionRow | null, identity: Identity, won: boolean, day: string) {
+  if (!action?.prize_enabled || !won) return null;
+  const label = action.prize_label || "Gutschein";
+  if (identity.segment === "anon") return { needsNewsletter: true, label, where: action.prize_where };
+  const v = await issueVoucher(db, action, identity.uid, day);
+  if (!v) return null;
+  return { url: voucherUrl(v), label, where: action.prize_where, day: v.day, redeemed: !!v.redeemed_at };
+}
+
 async function messagesFor(
   db: D1Database,
   puzzle: PuzzleRow,
@@ -176,7 +190,7 @@ async function messagesFor(
     segment === "nonmember" ? puzzle.membership_url
     : segment === "former" ? puzzle.winback_url ?? puzzle.membership_url
     : null;
-  const out: Record<Slot, { title: string | null; text: string; buttonText: string | null; buttonUrl: string | null }[]> = {
+  const out: Record<Slot, { title: string | null; text: string; buttonText: string | null; buttonUrl: string | null; fromAction?: boolean }[]> = {
     win_title: [], win: [], lose: [], trial_hint: [], paywall: [],
   };
   for (const m of results) {
@@ -188,6 +202,7 @@ async function messagesFor(
       text: m.text,
       buttonText: hasButton ? m.button_text : null,
       buttonUrl: hasButton ? url : null,
+      ...(m.action_id ? { fromAction: true } : {}),
     });
   }
   return { messages: out, ctaUrl: defaultUrl };
@@ -491,6 +506,7 @@ api.get("/:slug/state", async (c) => {
     messages,
     ctaUrl,
     action: actionInfo,
+    voucher: play && !archiveDate ? await voucherFor(db, action, identity, play.won === 1, today) : null,
   });
 });
 
@@ -602,6 +618,10 @@ api.post("/:slug/guess", async (c) => {
   if (res.meta.changes !== 1) return c.json({ error: "Bitte Seite neu laden.", reload: true }, 409);
 
   const done: PlayRow = { ...play, attempts, won: finished ? (solved ? 1 : 0) : null, time_seconds: timeSeconds };
+  // Gutschein nur fürs Rätsel des Tages, nie im Archiv
+  const voucher = solved && !isArchive
+    ? await voucherFor(db, await activeActionFor(db, puzzle, messageSegment(identity.segment), today), identity, true, today)
+    : null;
   return c.json({
     validWord: true,
     feedback,
@@ -611,6 +631,7 @@ api.post("/:slug/guess", async (c) => {
     extras: finished ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
     trialRemaining:
       play.access === "trial" && !isArchive && attempts === 1 ? await trialRemaining(db, puzzle, identity.uid) : null,
+    voucher,
   });
 });
 

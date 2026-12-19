@@ -296,10 +296,12 @@
       $("resultSubtitle").append(strong);
     }
 
+    // Läuft eine Aktion mit Gutschein, hat sie Vorrang: keine Calls to Action ausser denen der Aktion selbst
+    const voucherShown = !!(won && cfg.voucher);
     if (msg) {
       $("resultMessageText").textContent = msg.text;
       const btn = $("resultMessageBtn");
-      if (msg.buttonText && msg.buttonUrl) {
+      if (msg.buttonText && msg.buttonUrl && (!voucherShown || msg.fromAction)) {
         btn.textContent = msg.buttonText;
         btn.href = msg.buttonUrl;
         btn.classList.remove("hidden");
@@ -310,6 +312,8 @@
     } else {
       box.classList.add("hidden");
     }
+
+    renderVoucher(won ? cfg.voucher : null);
 
     const grid = buildShareGrid();
     $("shareGrid").textContent = won ? grid : "";
@@ -332,7 +336,7 @@
       }
       setTimeout(() => { $("copyFeedback").textContent = ""; }, 2000);
     };
-    renderExtras(extras);
+    renderExtras(extras, voucherShown);
     $("resultModal").classList.remove("hidden");
     $("resultModal").querySelector(".modal").scrollTop = 0;
   }
@@ -612,7 +616,7 @@
     button.disabled = false;
   }
 
-  function renderExtras(extras) {
+  function renderExtras(extras, hideCta) {
     const root = $("extras");
     root.innerHTML = "";
     if (!extras) return;
@@ -636,11 +640,11 @@
       root.appendChild(renderArchiveStrip(extras.archive));
       seen.push("archive");
     }
-    if (!unlocked) {
+    if (!unlocked && !hideCta) {
       root.appendChild(memberCta(extras.archive ? extras.archive.count : 0));
       seen.push("cta");
-      track(seen, "view");
     }
+    if (!unlocked) track(seen, "view");
   }
 
   // ---- Archiv ----
@@ -869,6 +873,7 @@
       state.solution = data.solution;
       state.timeSeconds = elapsedSeconds();
       if (!state.archiveDate) state.todayDone = true;
+      cfg.voucher = data.voucher || null;
       updateArchiveBtn();
       renderBoard();
       renderKeyboard();
@@ -918,6 +923,47 @@
       inner.appendChild(by);
     }
     bar.appendChild(inner);
+  }
+
+  // ---- Gutschein einer Aktion ----
+  function renderVoucher(v) {
+    const box = $("voucherBox");
+    box.textContent = "";
+    box.classList.toggle("hidden", !v);
+    if (!v) return;
+    const title = document.createElement("p");
+    title.className = "voucher-title";
+    const text = document.createElement("p");
+    text.className = "voucher-text";
+    box.appendChild(title);
+    if (v.needsNewsletter) {
+      title.textContent = "Heute gibt's " + v.label + "!";
+      text.textContent = "Den Gutschein bekommen alle, die das Rätsel über den Newsletter-Link spielen.";
+      box.appendChild(text);
+      return;
+    }
+    if (v.redeemed) {
+      title.textContent = "✓ " + v.label + " eingelöst";
+      text.textContent = "Bis zum nächsten Mal!";
+      box.appendChild(text);
+    } else {
+      title.textContent = "🎉 Du hast " + v.label + " gewonnen!";
+      text.textContent = (v.where ? v.where + ". " : "") + "Gültig nur heute.";
+      box.appendChild(text);
+    }
+    const a = document.createElement("a");
+    a.className = "message-btn";
+    a.href = v.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = v.redeemed ? "Gutschein ansehen" : "Gutschein öffnen";
+    box.appendChild(a);
+    if (!v.redeemed) {
+      const hint = document.createElement("p");
+      hint.className = "voucher-hint";
+      hint.textContent = "Erst an der Theke einlösen. Du findest den Gutschein wieder, wenn du das Rätsel über den Newsletter-Link öffnest.";
+      box.appendChild(hint);
+    }
   }
 
   // ---- Laden ----

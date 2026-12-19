@@ -3,6 +3,7 @@ import { trimTrailingSlash } from "hono/trailing-slash";
 import { admin } from "./admin/routes";
 import { api } from "./game/api";
 import { GamePage, NotFoundPage } from "./game/page";
+import { vouchers } from "./game/voucher";
 import { checkPreviewToken } from "./lib/auth";
 import type { Env, PuzzleRow } from "./lib/types";
 
@@ -12,6 +13,7 @@ const app = new Hono<{ Bindings: Env }>();
 app.use(trimTrailingSlash());
 
 app.route("/admin", admin);
+app.route("/g", vouchers);
 app.route("/api", api);
 
 app.get("/", (c) => c.html(<NotFoundPage />, 404));

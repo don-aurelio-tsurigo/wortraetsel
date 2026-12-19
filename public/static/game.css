@@ -295,3 +295,11 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 #actionBar .action-by { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: #555; flex-shrink: 0; white-space: nowrap; margin-left: auto; }
 #actionBar .action-by img { height: 60px; width: auto; max-width: 160px; object-fit: contain; display: block; mix-blend-mode: multiply; }
 #actionBar .action-by strong { font-size: 14px; color: #111; }
+
+/* Gutschein einer Aktion im Ergebnis */
+.voucher-box { margin: 14px 0 4px; padding: 14px 16px; border-radius: 14px; border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, #fff); text-align: center; }
+.voucher-box .voucher-title { margin: 0 0 4px; font-weight: 700; font-size: 18px; }
+.voucher-box .voucher-text { margin: 0 0 10px; font-size: 14px; color: #444; }
+.voucher-box .voucher-hint { margin: 10px 0 0; font-size: 12px; color: #666; }
+.voucher-box .message-btn { display: inline-block; }
