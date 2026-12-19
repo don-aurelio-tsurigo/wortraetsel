@@ -2,21 +2,36 @@ import { addDays, isoWeekday } from "./dates";
 import type { EntryRow, PauseRow, PuzzleRow } from "./types";
 
 /**
- * Noch nicht gespielte Wörter einer globalen Liste für ein Rätsel, in Listen-Reihenfolge.
+ * Noch nicht gespielte Wörter einer globalen Liste für ein Rätsel.
  * «Gespielt» heisst: dieses Rätsel hatte das Wort schon einmal als Tageswort.
+ * Reihenfolge: zuerst die eigene Reihenfolge des Rätsels, danach Wörter ohne
+ * eigene Position (z.B. neu zur Liste hinzugekommene) in Listen-Reihenfolge.
  */
-export async function upcomingListWords(db: D1Database, puzzleId: string, listId: string, limit = 1000) {
+export async function upcomingListWords(db: D1Database, puzzleId: string, listId: string, limit = 5000) {
   const { results } = await db
     .prepare(
       `SELECT i.word FROM word_list_items i
+       LEFT JOIN puzzle_word_order o ON o.puzzle_id = ? AND o.word = i.word
        WHERE i.list_id = ?
          AND NOT EXISTS (SELECT 1 FROM puzzle_entries e
                          WHERE e.puzzle_id = ? AND e.solution = i.word AND e.played_on IS NOT NULL)
-       ORDER BY i.position LIMIT ?`,
+       ORDER BY o.position IS NULL, o.position, i.position LIMIT ?`,
     )
-    .bind(listId, puzzleId, limit)
+    .bind(puzzleId, listId, puzzleId, limit)
     .all<{ word: string }>();
   return results.map((r) => r.word);
+}
+
+/** Speichert die komplette Reihenfolge eines Rätsels (Wörter sind validiert: nur A–Z). */
+export async function savePuzzleOrder(db: D1Database, puzzleId: string, words: string[]) {
+  const stmts = [db.prepare("DELETE FROM puzzle_word_order WHERE puzzle_id = ?").bind(puzzleId)];
+  for (let i = 0; i < words.length; i += 400) {
+    const values = words.slice(i, i + 400)
+      .filter((w) => /^[A-Z]+$/.test(w))
+      .map((w, k) => `('${puzzleId.replace(/[^a-f0-9-]/gi, "")}', '${w}', ${i + k + 1})`);
+    if (values.length) stmts.push(db.prepare(`INSERT INTO puzzle_word_order (puzzle_id, word, position) VALUES ${values.join(", ")}`));
+  }
+  await db.batch(stmts);
 }
 
 export function parseWeekdays(puzzle: Pick<PuzzleRow, "weekdays">): number[] {

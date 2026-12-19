@@ -12,7 +12,7 @@ import {
   startSession,
 } from "../lib/auth";
 import { addDays, formatDateCH, todayZurich } from "../lib/dates";
-import { isPuzzleDay, parseWeekdays, projectDates, upcomingListWords } from "../lib/schedule";
+import { isPuzzleDay, parseWeekdays, projectDates, savePuzzleOrder, upcomingListWords } from "../lib/schedule";
 import {
   LIST_LANGUAGES,
   PUZZLE_TYPES,
@@ -877,13 +877,24 @@ admin.get("/p/:id/words", async (c) => {
 
       <div class="card">
         <h2 style="margin-top: 0">Warteschlange{list ? ` aus «${list.name}»` : ""}</h2>
-        {list ? <p class="hint">Reihenfolge änderst du in der <a href={`/admin/lists/${list.id}`}>Liste</a>. Wörter, die dieses Rätsel schon hatte, werden übersprungen.</p> : null}
+        {list ? <>
+          <p class="hint">
+            Diese Reihenfolge gilt nur für dieses Rätsel. Wörter, die es schon hatte, fallen weg.
+            Neue Wörter in der Liste kommen ans Ende, ausser sie werden dort «zufällig eingemischt».
+            Zielnummer eintippen und Enter verschiebt ein Wort direkt an diese Stelle.
+          </p>
+          <div class="inline" style="margin-bottom: 8px">
+            <ConfirmButton action={`/admin/p/${puzzle.id}/listorder/shuffle`} label="Zufällig mischen" confirm="Reihenfolge dieses Rätsels zufällig neu mischen?" class="small secondary" />
+            <ConfirmButton action={`/admin/p/${puzzle.id}/listorder/reset`} label="Reihenfolge der Liste übernehmen" confirm="Eigene Reihenfolge verwerfen und die der Liste übernehmen?" class="small secondary" />
+          </div>
+        </> : null}
         {upcoming.length === 0 ? <p>Leer.</p> : (
-          <table>
-            <thead><tr><th>#</th><th>Wort</th><th>voraussichtlich</th><th></th><th></th></tr></thead>
+          <table class="sortable">
+            <thead><tr><th></th><th>#</th><th>Wort</th><th>voraussichtlich</th><th></th><th></th></tr></thead>
             <tbody>
               {upcoming.map((e, i) => (
-                <tr>
+                <tr data-pos={i + 1}>
+                  <td class="grip" title="Ziehen zum Verschieben">⠿</td>
                   <td class="num">{i + 1}</td>
                   <td class="mono"><strong>{e.solution}</strong></td>
                   <td>{dates[i] ? formatDateCH(dates[i]) : "–"}</td>
@@ -893,8 +904,17 @@ admin.get("/p/:id/words", async (c) => {
                       : null}
                   </td>
                   <td style="text-align: right; white-space: nowrap">
-                    {list ? null : <>
-                    <form method="post" action={`${base}/${e.id}/move`} style="display: inline">
+                    {list ? (
+                      <form class="move" method="post" action={`/admin/p/${puzzle.id}/listorder/move`} style="display: inline">
+                        <input type="hidden" name="word" value={e.solution} />
+                        <input type="number" name="to" min="1" max={upcoming.length} placeholder={String(i + 1)} style="width: 70px; padding: 3px 6px" title="An Position verschieben" />{" "}
+                        <button class="small secondary" name="dir" value="top" disabled={i === 0} title="An den Anfang">⤒</button>{" "}
+                        <button class="small secondary" name="dir" value="up" disabled={i === 0} title="Nach oben">↑</button>{" "}
+                        <button class="small secondary" name="dir" value="down" disabled={i === upcoming.length - 1} title="Nach unten">↓</button>
+                      </form>
+                    ) : <>
+                    <form class="move" method="post" action={`${base}/${e.id}/move`} style="display: inline">
+                      <input type="hidden" name="to" value="" />
                       <button class="small secondary" name="dir" value="top" disabled={i === 0} title="An den Anfang">⤒</button>{" "}
                       <button class="small secondary" name="dir" value="up" disabled={i === 0} title="Nach oben">↑</button>{" "}
                       <button class="small secondary" name="dir" value="down" disabled={i === upcoming.length - 1} title="Nach unten">↓</button>
@@ -974,7 +994,9 @@ admin.post("/p/:id/words", async (c) => {
 admin.post("/p/:id/words/:entryId/move", async (c) => {
   const puzzleId = c.req.param("id");
   const path = `/admin/p/${puzzleId}/words`;
-  const dir = str((await c.req.parseBody()).dir);
+  const body = await c.req.parseBody();
+  const dir = str(body.dir);
+  const to = Number(str(body.to));
   const { results } = await c.env.DB.prepare(
     "SELECT id, position FROM puzzle_entries WHERE puzzle_id = ? AND played_on IS NULL ORDER BY position",
   ).bind(puzzleId).all<{ id: string; position: number }>();
@@ -983,7 +1005,8 @@ admin.post("/p/:id/words/:entryId/move", async (c) => {
 
   const order = results.map((e) => e.id);
   const [moved] = order.splice(idx, 1);
-  const target = dir === "top" ? 0 : dir === "up" ? Math.max(0, idx - 1) : Math.min(order.length, idx + 1);
+  const target = Number.isInteger(to) && to >= 1 ? Math.min(order.length, to - 1)
+    : dir === "top" ? 0 : dir === "up" ? Math.max(0, idx - 1) : Math.min(order.length, idx + 1);
   order.splice(target, 0, moved);
 
   // Bestehende Positionswerte in neuer Reihenfolge wiederverwenden: bleibt hinter gespielten Wörtern
@@ -1019,9 +1042,53 @@ admin.post("/p/:id/wordsource", async (c) => {
   }
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE puzzles SET word_list_id = ? WHERE id = ?").bind(listId, puzzle.id),
+    ...(listId === puzzle.word_list_id ? [] : [c.env.DB.prepare("DELETE FROM puzzle_word_order WHERE puzzle_id = ?").bind(puzzle.id)]),
     touch(c.env.DB, puzzle.id),
   ]);
   return back(c, path, { ok: listId ? "Rätsel nutzt jetzt die Wortliste." : "Rätsel nutzt wieder die eigene Warteschlange." });
+});
+
+async function loadListPuzzle(c: Ctx) {
+  const puzzle = await loadPuzzle(c);
+  return puzzle?.word_list_id ? (puzzle as PuzzleRow & { word_list_id: string }) : null;
+}
+
+admin.post("/p/:id/listorder/move", async (c) => {
+  const puzzle = await loadListPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const path = `/admin/p/${puzzle.id}/words`;
+  const body = await c.req.parseBody();
+  const word = str(body.word);
+  const dir = str(body.dir);
+  const to = Number(str(body.to));
+  const order = await upcomingListWords(c.env.DB, puzzle.id, puzzle.word_list_id);
+  const idx = order.indexOf(word);
+  if (idx === -1) return back(c, path, { err: "Wort nicht gefunden oder schon gespielt." });
+  order.splice(idx, 1);
+  let target: number;
+  // Eine eingetippte Zielnummer hat Vorrang (Enter im Feld löst sonst den ersten Knopf aus)
+  if (Number.isInteger(to) && to >= 1) target = Math.min(order.length, to - 1);
+  else if (dir === "top") target = 0;
+  else if (dir === "up") target = Math.max(0, idx - 1);
+  else if (dir === "down") target = Math.min(order.length, idx + 1);
+  else return back(c, path);
+  order.splice(target, 0, word);
+  await savePuzzleOrder(c.env.DB, puzzle.id, order);
+  return back(c, path);
+});
+
+admin.post("/p/:id/listorder/shuffle", async (c) => {
+  const puzzle = await loadListPuzzle(c);
+  if (!puzzle) return c.notFound();
+  await savePuzzleOrder(c.env.DB, puzzle.id, shuffle(await upcomingListWords(c.env.DB, puzzle.id, puzzle.word_list_id)));
+  return back(c, `/admin/p/${puzzle.id}/words`, { ok: "Reihenfolge neu gemischt." });
+});
+
+admin.post("/p/:id/listorder/reset", async (c) => {
+  const puzzle = await loadListPuzzle(c);
+  if (!puzzle) return c.notFound();
+  await c.env.DB.prepare("DELETE FROM puzzle_word_order WHERE puzzle_id = ?").bind(puzzle.id).run();
+  return back(c, `/admin/p/${puzzle.id}/words`, { ok: "Reihenfolge der Liste übernommen." });
 });
 
 // ─── Globale Wortlisten ─────────────────────────────────────────
@@ -1153,13 +1220,17 @@ admin.get("/lists/:listId", async (c) => {
           <h2 style="margin: 0">Reihenfolge</h2>
           {items.length > 1 ? <ConfirmButton action={`${base}/shuffle`} label="Ganze Liste zufällig mischen" confirm="Die ganze Reihenfolge wird zufällig neu gemischt. Fortfahren?" class="secondary" /> : null}
         </div>
-        <p class="hint">Oben steht das nächste Wort. Zum Verschieben an eine bestimmte Stelle: Zielnummer eintippen und Enter.</p>
+        <p class="hint">
+          Standard-Reihenfolge der Liste. Jedes Rätsel kann im Tab «Wörter» seine eigene Reihenfolge haben;
+          solange es keine hat, gilt diese. Zum Verschieben: Zielnummer eintippen und Enter.
+        </p>
         {items.length === 0 ? <p>Leer.</p> : (
-          <table>
-            <thead><tr><th>#</th><th>Wort</th><th></th><th></th></tr></thead>
+          <table class="sortable">
+            <thead><tr><th></th><th>#</th><th>Wort</th><th></th><th></th></tr></thead>
             <tbody>
               {items.map((e, i) => (
-                <tr>
+                <tr data-pos={i + 1}>
+                  <td class="grip" title="Ziehen zum Verschieben">⠿</td>
                   <td class="num">{i + 1}</td>
                   <td class="mono"><strong>{e.word}</strong></td>
                   <td>
@@ -1169,7 +1240,7 @@ admin.get("/lists/:listId", async (c) => {
                     {playedBy.get(e.word) ? <span class="badge" title={`Schon gespielt: ${playedBy.get(e.word)!.join(", ")}`}>gespielt</span> : null}
                   </td>
                   <td style="text-align: right; white-space: nowrap">
-                    <form method="post" action={`${base}/items/${e.id}/move`} style="display: inline">
+                    <form class="move" method="post" action={`${base}/items/${e.id}/move`} style="display: inline">
                       <input type="number" name="to" min="1" max={items.length} placeholder={String(i + 1)} style="width: 70px; padding: 3px 6px" title="An Position verschieben" />{" "}
                       <button class="small secondary" name="dir" value="top" disabled={i === 0} title="An den Anfang">⤒</button>{" "}
                       <button class="small secondary" name="dir" value="up" disabled={i === 0} title="Nach oben">↑</button>{" "}
@@ -1247,6 +1318,20 @@ admin.post("/lists/:listId/words", async (c) => {
   }
   stmts.push(touchList(c.env.DB, list.id));
   await batchChunks(c.env.DB, stmts);
+
+  if (str(body.where) === "random") {
+    // Rätsel mit eigener Reihenfolge: neue Wörter auch dort zufällig einmischen
+    const { results: ordered } = await c.env.DB.prepare(
+      `SELECT p.id FROM puzzles p WHERE p.word_list_id = ?
+         AND EXISTS (SELECT 1 FROM puzzle_word_order o WHERE o.puzzle_id = p.id)`,
+    ).bind(list.id).all<{ id: string }>();
+    const added = new Set(toAdd);
+    for (const p of ordered) {
+      const order = (await upcomingListWords(c.env.DB, p.id, list.id)).filter((w) => !added.has(w));
+      for (const w of shuffle(toAdd)) order.splice(Math.floor(Math.random() * (order.length + 1)), 0, w);
+      await savePuzzleOrder(c.env.DB, p.id, order);
+    }
+  }
 
   const notes: string[] = [];
   if (skipped.length) notes.push(`Schon in der Liste, übersprungen: ${skipped.join(", ")}.`);

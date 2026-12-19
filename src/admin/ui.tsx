@@ -67,7 +67,50 @@ details > summary { cursor: pointer; color: var(--accent); font-weight: 600; mar
 .stats div strong { display: block; font-size: 22px; }
 .stats div span { color: var(--muted); font-size: 13px; }
 .danger-zone { border-color: #e7b4ae; }
+td.grip { width: 22px; cursor: grab; color: #b3ae9f; font-size: 18px; user-select: none; touch-action: none; }
+tr.dragging { opacity: .45; background: #f0eee6; }
+table.sortable.busy { opacity: .6; pointer-events: none; }
 @media (max-width: 600px) { .msg { flex-direction: column; } }
+`;
+
+const SORT_JS = `
+// Wörter per Drag & Drop am Griff verschieben (Maus und Touch). Speichert über das Verschiebe-Formular der Zeile.
+(function () {
+  var y = sessionStorage.getItem("adminScroll");
+  if (y !== null) { sessionStorage.removeItem("adminScroll"); window.scrollTo(0, +y); }
+  document.querySelectorAll("table.sortable tbody").forEach(function (tb) {
+    var row = null;
+    tb.addEventListener("pointerdown", function (e) {
+      var g = e.target.closest("td.grip"); if (!g) return;
+      row = g.parentElement; row.classList.add("dragging");
+      g.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    tb.addEventListener("pointermove", function (e) {
+      if (!row) return;
+      var over = document.elementFromPoint(e.clientX, e.clientY);
+      var tr = over && over.closest("tr");
+      if (tr && tr !== row && tr.parentElement === tb) {
+        var r = tr.getBoundingClientRect();
+        tb.insertBefore(row, e.clientY > r.top + r.height / 2 ? tr.nextSibling : tr);
+      }
+      if (e.clientY < 40) window.scrollBy(0, -12); else if (e.clientY > innerHeight - 40) window.scrollBy(0, 12);
+    });
+    function end() {
+      if (!row) return;
+      var r = row; row = null; r.classList.remove("dragging");
+      var pos = Array.prototype.indexOf.call(tb.children, r) + 1;
+      if (pos === +r.dataset.pos) return;
+      var f = r.querySelector("form.move"), to = f && f.querySelector("[name=to]");
+      if (!to) return location.reload();
+      to.value = pos;
+      sessionStorage.setItem("adminScroll", String(window.scrollY));
+      tb.parentElement.classList.add("busy");
+      f.submit();
+    }
+    tb.addEventListener("pointerup", end);
+    tb.addEventListener("pointercancel", end);
+  });
+})();
 `;
 
 export const Layout: FC<{ title: string; adminEmail?: string; children?: Child }> = ({ title, adminEmail, children }) => (
@@ -92,6 +135,7 @@ export const Layout: FC<{ title: string; adminEmail?: string; children?: Child }
         </div>
       </header>
       <main>{children}</main>
+      <script dangerouslySetInnerHTML={{ __html: SORT_JS }} />
     </body>
   </html>
 );
