@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "5";
+const ASSET_VERSION = "6";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -33,11 +33,15 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
       </head>
       <body>
         <div id="app" data-slug={puzzle.slug}>
+          {puzzle.header_html ? (
+            <div id="customHeader" dangerouslySetInnerHTML={{ __html: puzzle.header_html }} />
+          ) : null}
           <header id="brand">
             <button class="head-btn left" id="archiveBtn" type="button" title="Archiv" aria-label="Archiv öffnen">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
             </button>
-            {logo ? <img src={logo} alt={puzzle.name} /> : <h1>{puzzle.name}</h1>}
+            <h1 class="sr-only">{puzzle.name}</h1>
+            {logo ? <img src={logo} alt="" /> : null}
             <button class="head-btn" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
           </header>
           <div id="archiveBar" class="hidden">

@@ -44,7 +44,12 @@ html, body {
   background: color-mix(in srgb, var(--accent) 10%, #fff); border-radius: 8px;
   padding: 8px 12px; font-size: 13px; font-weight: 600; margin-bottom: 10px;
 }
-#brand h1 { font-size: 20px; margin: 0; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+#customHeader { width: 100%; margin-bottom: 10px; overflow: hidden; }
+#customHeader img { max-width: 100%; height: auto; }
 
 #hint {
   width: 100%; background: #f7f4ec; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0;
