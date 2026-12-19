@@ -492,7 +492,7 @@ admin.get("/p/:id/access", async (c) => {
 
         <div class="row">
           <div>
-            <label>Gratis-Spiele <span class="hint">weich: Archiv-Rätsel zum Probieren · hart: Tagesrätsel (Trial)</span></label>
+            <label>Gratis-Spiele <span class="hint">nur harte Paywall: Tagesrätsel im Trial (das Archiv ist immer nur für Members)</span></label>
             <input type="number" name="trial_limit" min="0" max="1000" value={String(puzzle.trial_limit)} required />
           </div>
           <div>

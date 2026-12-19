@@ -240,27 +240,24 @@ async function archiveInfo(
   today: string,
   unlocked: boolean,
 ) {
-  const [list, used] = await db.batch([
-    db.prepare(
+  const list = await db
+    .prepare(
       `SELECT e.id, e.played_on AS date, p.won, p.attempts
        FROM puzzle_entries e
        LEFT JOIN plays p ON p.puzzle_id = e.puzzle_id AND p.entry_id = e.id AND p.uid = ?
        WHERE e.puzzle_id = ? AND e.played_on IS NOT NULL AND e.played_on <= ? AND e.id != ?
        ORDER BY e.played_on DESC LIMIT 365`,
-    ).bind(identity.uid, puzzle.id, today, todaysEntryId ?? ""),
-    db.prepare(
-      "SELECT COUNT(*) AS n FROM plays WHERE puzzle_id = ? AND uid = ? AND archive = 1 AND access = 'trial'",
-    ).bind(puzzle.id, identity.uid),
-  ]);
+    )
+    .bind(identity.uid, puzzle.id, today, todaysEntryId ?? "")
+    .all();
   const items: ArchiveItem[] = (list.results as { id: string; date: string; won: number | null; attempts: number | null }[])
     .map((r) => ({
       id: r.id,
       date: r.date,
       status: r.won === 1 ? "won" : r.won === 0 ? "lost" : r.attempts !== null ? "started" : "new",
     }));
-  const usedFree = (used.results[0] as { n: number } | undefined)?.n ?? 0;
-  // Nicht-Members dürfen im weichen Modus ein paar Archiv-Rätsel probieren (Feld «Gratis-Spiele»)
-  const freeRemaining = unlocked ? null : puzzle.paywall_style === "soft" ? Math.max(0, puzzle.trial_limit - usedFree) : 0;
+  // Das Archiv ist ganz hinter der Paywall: Nicht-Members haben keine Gratis-Archiv-Rätsel
+  const freeRemaining = unlocked ? null : 0;
   return { unlocked, count: items.length, freeRemaining, items };
 }
 

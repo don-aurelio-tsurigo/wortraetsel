@@ -20,7 +20,7 @@ Wordle in `../Wordle`, das unverändert weiterläuft.
 - Der Spielstand liegt auf dem Server (Tabelle `plays`), die Lösung kommt erst nach Spielende in den Browser.
 - Ein Spiel = Person × Rätselwort. Es zählt ab dem ersten gültigen Versuch.
 - Members spielen unbegrenzt und sehen keine Paywall- oder Trial-Texte.
-- **Weiche Paywall (Standard):** Das Tagesrätsel ist für alle frei. Nach dem Spiel sehen Members ihre Statistik, ihren Rang im Vergleich zu allen anderen und können im Archiv frühere Rätsel spielen. Nicht-Members sehen Rang und Statistik verschwommen (der Server schickt dann nur Platzhalter), einen Countdown bis zum nächsten Wort und das Archiv gesperrt; «Gratis-Spiele» = Archiv-Rätsel zum Probieren. Die Serie sehen alle. Gesehene und angeklickte Teaser zählt `teaser_events`.
+- **Weiche Paywall (Standard):** Das Tagesrätsel ist für alle frei. Nach dem Spiel sehen Members ihre Statistik, ihren Rang im Vergleich zu allen anderen und können im Archiv frühere Rätsel spielen. Nicht-Members sehen Rang und Statistik verschwommen (der Server schickt dann nur Platzhalter), einen Countdown bis zum nächsten Wort und das Archiv gesperrt (keine Gratis-Archiv-Rätsel; «Gratis-Spiele» gilt nur für die harte Paywall). Die Serie sehen alle. Gesehene und angeklickte Teaser zählt `teaser_events`.
 - **Harte Paywall:** Nicht-Members, Ehemalige und Leute ohne Newsletter-Link: Trial (z.B. 20 Spiele), danach X Gratis-Rätsel pro Woche (Mo–So), sonst Paywall.
 - Paywall-Modus «Testbetrieb»: niemand wird gesperrt, die Statistik zählt aber, wer gesperrt worden wäre (bei der weichen Paywall wie «Aus»).
 - Archiv-Spiele zählen nicht für Serie, Rang und Trial.
