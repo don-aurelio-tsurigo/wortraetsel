@@ -164,3 +164,27 @@ export async function recordFailedLogin(db: D1Database, ip: string) {
     db.prepare("DELETE FROM login_attempts WHERE at < datetime('now', '-1 day')"),
   ]);
 }
+
+// ─── Vorschau inaktiver Rätsel ──────────────────────────────────
+// Das Backend-Cookie gilt nur unter /admin. Für die Vorschau gibt es darum ein signiertes Token
+// in der Adresse, das nur für ein Rätsel und einen Tag gilt.
+
+const PREVIEW_HOURS = 24;
+
+function previewSecret(env: Env): string {
+  return env.ADMIN_PASSWORD || env.ACCESS_AUD || "dev-preview";
+}
+
+export async function previewToken(env: Env, puzzleId: string): Promise<string> {
+  const expires = Date.now() + PREVIEW_HOURS * 3600_000;
+  return `${expires}.${toHex(await hmac(previewSecret(env), `raetsel-preview:${puzzleId}:${expires}`))}`;
+}
+
+export async function checkPreviewToken(env: Env, puzzleId: string, token: string | null | undefined): Promise<boolean> {
+  if (!token) return false;
+  const [expiresRaw, signature] = token.split(".");
+  const expires = Number(expiresRaw);
+  if (!Number.isFinite(expires) || expires < Date.now() || !signature) return false;
+  const expected = toHex(await hmac(previewSecret(env), `raetsel-preview:${puzzleId}:${expires}`));
+  return equalBytes(new TextEncoder().encode(expected), new TextEncoder().encode(signature));
+}

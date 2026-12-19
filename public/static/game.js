@@ -6,6 +6,14 @@
   const app = document.getElementById("app");
   const SLUG = app.dataset.slug;
   const API = "/api/" + encodeURIComponent(SLUG);
+  // Vorschau eines inaktiven Rätsels aus dem Backend: Token bei jeder Anfrage mitschicken
+  const PREVIEW = app.dataset.preview || null;
+  function apiFetch(url, opts) {
+    if (!PREVIEW) return fetch(url, opts);
+    opts = Object.assign({}, opts);
+    opts.headers = Object.assign({}, opts.headers, { "X-Preview": PREVIEW });
+    return fetch(url, opts);
+  }
 
   const KEYBOARD_ROWS = [
     "QWERTYUIOP".split(""),
@@ -349,7 +357,7 @@
 
   function track(kinds, action) {
     if (!kinds.length) return;
-    fetch(API + "/teaser", {
+    apiFetch(API + "/teaser", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: identity.id, anon: identity.anon, kinds: kinds, action: action }),
@@ -584,7 +592,7 @@
   async function activateGrace(button, box) {
     button.disabled = true;
     try {
-      const res = await fetch(API + "/grace", {
+      const res = await apiFetch(API + "/grace", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(identity),
@@ -645,7 +653,7 @@
     let archive;
     try {
       const qs = new URLSearchParams({ id: identity.id, anon: identity.anon });
-      const res = await fetch(API + "/archive?" + qs.toString());
+      const res = await apiFetch(API + "/archive?" + qs.toString());
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error();
       archive = data.archive;
@@ -727,7 +735,7 @@
   $("graceBtn").addEventListener("click", async () => {
     $("graceBtn").disabled = true;
     try {
-      const res = await fetch(API + "/grace", {
+      const res = await apiFetch(API + "/grace", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(identity),
@@ -803,7 +811,7 @@
     let data;
     let res;
     try {
-      res = await fetch(API + "/guess", {
+      res = await apiFetch(API + "/guess", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -877,7 +885,7 @@
     try {
       const qs = new URLSearchParams({ id: identity.id, anon: identity.anon });
       if (entryId) qs.set("entry", entryId);
-      const res = await fetch(API + "/state?" + qs.toString());
+      const res = await apiFetch(API + "/state?" + qs.toString());
       data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "Fehler");
     } catch (e) {

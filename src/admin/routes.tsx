@@ -7,6 +7,7 @@ import {
   clientIp,
   endSession,
   isLockedOut,
+  previewToken,
   LOCKOUT_MINUTES,
   recordFailedLogin,
   requireAdmin,
@@ -105,13 +106,6 @@ admin.post("/logout", (c) => {
 });
 
 const LOW_QUEUE_WARNING = 10;
-const MAX_LOGO_BYTES = 1024 * 1024;
-const LOGO_TYPES: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/svg+xml": "svg",
-  "image/webp": "webp",
-};
 const WEEKDAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
 // ─── Helfer ─────────────────────────────────────────────────────
@@ -250,6 +244,14 @@ admin.post("/new", async (c) => {
   return back(c, `/admin/p/${id}/general`, { ok: "Rätsel angelegt. Es ist noch inaktiv." });
 });
 
+// Vorschau eines (inaktiven) Rätsels: signiertes Token, gilt 24 Stunden
+admin.get("/p/:id/preview", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  if (puzzle.active) return c.redirect(`/${puzzle.slug}`);
+  return c.redirect(`/${puzzle.slug}?preview=${encodeURIComponent(await previewToken(c.env, puzzle.id))}`);
+});
+
 admin.get("/p/:id", (c) => c.redirect(`/admin/p/${c.req.param("id")}/words`));
 
 // ─── Tab: Allgemein ─────────────────────────────────────────────
@@ -319,17 +321,6 @@ admin.get("/p/:id/general", async (c) => {
 
         <label>Impressum-Link <span class="hint">erscheint unten auf der Rätselseite, z.B. https://6ibrief.ch/impressum</span></label>
         <input type="url" name="impressum_url" value={puzzle.impressum_url ?? ""} placeholder="https://" />
-
-        <label>Logo <span class="hint">PNG, JPG, SVG oder WebP, max. 1 MB; wird klein zwischen den Knöpfen angezeigt</span></label>
-        {puzzle.logo_key ? (
-          <img class="logo-preview" src={`/${puzzle.slug}/logo?v=${encodeURIComponent(puzzle.logo_key)}`} alt="Logo" />
-        ) : (
-          <p class="hint">Noch kein Logo.</p>
-        )}
-        <input type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" />
-        {puzzle.logo_key ? (
-          <label class="check"><input type="checkbox" name="remove_logo" value="1" /> Logo entfernen</label>
-        ) : null}
 
         <label>Neues Wort an diesen Tagen <span class="hint">An anderen Tagen bleibt das letzte Wort aktiv.</span></label>
         <div>
@@ -450,18 +441,8 @@ admin.post("/p/:id/general", async (c) => {
   const rawDays = ([] as unknown[]).concat(body.weekdays ?? []);
   const weekdays = [...new Set(rawDays.map(Number).filter((d) => d >= 1 && d <= 7))].sort();
 
-  let logoKey = puzzle.logo_key;
-  const logo = body.logo;
-  if (logo instanceof File && logo.size > 0) {
-    const ext = LOGO_TYPES[logo.type];
-    if (!ext) return back(c, path, { err: "Logo: nur PNG, JPG, SVG oder WebP." });
-    if (logo.size > MAX_LOGO_BYTES) return back(c, path, { err: "Logo ist grösser als 1 MB." });
-    logoKey = `logos/${puzzle.id}-${Date.now()}.${ext}`;
-    await c.env.FILES.put(logoKey, await logo.arrayBuffer(), { httpMetadata: { contentType: logo.type } });
-  } else if (body.remove_logo === "1") {
-    logoKey = null;
-  }
-  if (puzzle.logo_key && logoKey !== puzzle.logo_key) await c.env.FILES.delete(puzzle.logo_key);
+  // Das Logo gibt es nicht mehr im Formular (ersetzt durch den Header); ein altes bleibt gespeichert.
+  const logoKey = puzzle.logo_key;
 
   const headerHtml = typeof body.header_html === "string" ? body.header_html.trim() : "";
   const impressum = normalizeUrl(body.impressum_url);

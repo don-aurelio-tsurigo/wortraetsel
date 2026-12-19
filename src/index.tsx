@@ -3,6 +3,7 @@ import { trimTrailingSlash } from "hono/trailing-slash";
 import { admin } from "./admin/routes";
 import { api } from "./game/api";
 import { GamePage, NotFoundPage } from "./game/page";
+import { checkPreviewToken } from "./lib/auth";
 import type { Env, PuzzleRow } from "./lib/types";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -36,12 +37,15 @@ app.get("/:slug/logo", async (c) => {
 });
 
 app.get("/:slug", async (c) => {
-  const puzzle = await c.env.DB.prepare("SELECT * FROM puzzles WHERE slug = ? AND active = 1")
+  const puzzle = await c.env.DB.prepare("SELECT * FROM puzzles WHERE slug = ?")
     .bind(c.req.param("slug"))
     .first<PuzzleRow>();
   if (!puzzle) return c.html(<NotFoundPage />, 404);
+  // Inaktive Rätsel nur als Vorschau mit Token aus dem Backend
+  const preview = puzzle.active ? null : c.req.query("preview") ?? null;
+  if (!puzzle.active && !(await checkPreviewToken(c.env, puzzle.id, preview))) return c.html(<NotFoundPage />, 404);
   c.header("Cache-Control", "no-store");
-  return c.html(<GamePage puzzle={puzzle} />);
+  return c.html(<GamePage puzzle={puzzle} preview={preview} />);
 });
 
 app.notFound((c) => c.html(<NotFoundPage />, 404));

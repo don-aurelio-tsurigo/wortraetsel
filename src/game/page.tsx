@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "21";
+const ASSET_VERSION = "23";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -13,9 +13,8 @@ const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" 
   </div>
 );
 
-export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
+export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ puzzle, preview }) => {
   const accent = puzzle.accent_color ?? "#2f80ed";
-  const logo = puzzle.logo_key ? `/${puzzle.slug}/logo?v=${encodeURIComponent(puzzle.logo_key)}` : null;
   return (
     <html lang="de-CH">
       <head>
@@ -36,13 +35,11 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
         {puzzle.header_html ? (
           <div id="customHeader" dangerouslySetInnerHTML={{ __html: puzzle.header_html }} />
         ) : null}
-        <div id="app" data-slug={puzzle.slug}>
+        {preview ? (
+          <div id="previewBar">Vorschau: Dieses Rätsel ist inaktiv und für andere nicht sichtbar. Der Link gilt 24 Stunden.</div>
+        ) : null}
+        <div id="app" data-slug={puzzle.slug} data-preview={preview ?? undefined}>
           <h1 class="sr-only">{puzzle.name}</h1>
-          {logo ? (
-            <header id="brand">
-              <img src={logo} alt="" />
-            </header>
-          ) : null}
           <div id="archiveBar" class="hidden">
             <span id="archiveBarText"></span>
             <button class="link-btn" id="backToToday" type="button">Zum heutigen Rätsel</button>

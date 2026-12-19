@@ -275,7 +275,9 @@ export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle
         <span class={puzzle.active ? "badge on" : "badge"}>{puzzle.active ? "aktiv" : "inaktiv"}</span>
       </div>
       <p class="lead">
-        <a href={`/${puzzle.slug}`} target="_blank" rel="noopener">/{puzzle.slug}</a>
+        {puzzle.active
+          ? <a href={`/${puzzle.slug}`} target="_blank" rel="noopener">/{puzzle.slug}</a>
+          : <a href={`/admin/p/${puzzle.id}/preview`} target="_blank" rel="noopener" title="Inaktiv: öffnet eine Vorschau, die nur du siehst">/{puzzle.slug} (Vorschau)</a>}
       </p>
       <nav class="tabs">
         {daily.map(([id, label]) => (

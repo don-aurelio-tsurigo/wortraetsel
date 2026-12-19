@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { checkPreviewToken } from "../lib/auth";
 import { computeAccess, GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
 import { todayZurich, zurichMidnightMs } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
@@ -29,8 +30,12 @@ interface PlayRow {
 
 // ─── Laden ──────────────────────────────────────────────────────
 
-async function loadPuzzle(db: D1Database, slug: string) {
-  return db.prepare("SELECT * FROM puzzles WHERE slug = ? AND active = 1").bind(slug).first<PuzzleRow>();
+/** Aktives Rätsel; ein inaktives nur mit gültigem Vorschau-Token (Header X-Preview) aus dem Backend. */
+async function loadPuzzle(c: Context<{ Bindings: Env }>, slug: string) {
+  const puzzle = await c.env.DB.prepare("SELECT * FROM puzzles WHERE slug = ?").bind(slug).first<PuzzleRow>();
+  if (!puzzle) return null;
+  if (puzzle.active) return puzzle;
+  return (await checkPreviewToken(c.env, puzzle.id, c.req.header("X-Preview"))) ? puzzle : null;
 }
 
 function maxAttempts(puzzle: PuzzleRow): number {
@@ -364,7 +369,7 @@ async function buildExtras(
 
 api.get("/:slug/state", async (c) => {
   const db = c.env.DB;
-  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
   if (!puzzle) return c.json({ ok: false, error: "Dieses Rätsel gibt es nicht." }, 404);
   const identity = await readIdentity(c, "query");
   if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
@@ -377,7 +382,6 @@ api.get("/:slug/state", async (c) => {
   const info = {
     name: puzzle.name,
     slug: puzzle.slug,
-    logoUrl: puzzle.logo_key ? `/${puzzle.slug}/logo?v=${encodeURIComponent(puzzle.logo_key)}` : null,
     accentColor: puzzle.accent_color,
     wordLength: wordLength(puzzle),
     maxAttempts: maxAttempts(puzzle),
@@ -453,7 +457,7 @@ api.get("/:slug/state", async (c) => {
 
 api.get("/:slug/archive", async (c) => {
   const db = c.env.DB;
-  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
   if (!puzzle) return c.json({ ok: false, error: "Dieses Rätsel gibt es nicht." }, 404);
   const identity = await readIdentity(c, "query");
   if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
@@ -470,7 +474,7 @@ api.post("/:slug/guess", async (c) => {
   const db = c.env.DB;
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body) return c.json({ error: "Ungültige Anfrage." }, 400);
-  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
   if (!puzzle) return c.json({ error: "Dieses Rätsel gibt es nicht." }, 404);
   const identity = await readIdentity(c, "body", body);
   if (!identity) return c.json({ error: "Ungültige Anfrage." }, 400);
@@ -583,7 +587,7 @@ api.post("/:slug/teaser", async (c) => {
   );
   const action = body.action === "click" ? "click" : "view";
   if (kinds.length === 0) return c.json({ ok: false }, 400);
-  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
   if (!puzzle) return c.json({ ok: false }, 404);
   const today = todayZurich();
   await db.batch(kinds.map((kind) =>
@@ -600,7 +604,7 @@ api.post("/:slug/grace", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   const identity = body ? resolveIdentity(body.id, body.anon) : null;
   if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
-  const puzzle = await loadPuzzle(db, c.req.param("slug"));
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
   if (!puzzle) return c.json({ ok: false, error: "Dieses Rätsel gibt es nicht." }, 404);
 
   const player = await upsertPlayer(db, identity);
