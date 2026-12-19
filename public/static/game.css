@@ -250,13 +250,15 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 .arch-tile.lockedtile { background: #f4f2ec; color: #9a9584; }
 .arch-tile:hover:not(.lockedtile) { border-color: var(--accent); }
 .text-btn { background: none; border: none; padding: 0; color: var(--accent); font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: underline; }
+/* Member-Box: gelbe Karte in der Farbe des «Für Member»-Labels */
 .cta-box {
-  margin-top: 16px; background: #f7f4ec; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0;
-  padding: 14px 16px; text-align: left; transition: box-shadow .3s ease;
+  margin-top: 16px; background: #fff6d6; border: 2px solid #ffd257; border-radius: 14px;
+  padding: 16px; text-align: left; transition: box-shadow .3s ease;
 }
 .cta-box.flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
-.cta-box h4 { margin: 0 0 6px; font-size: 15px; }
-.cta-box p { font-size: 13.5px; line-height: 1.5; margin: 0; color: #45412f; white-space: pre-line; }
+.cta-box h4 { margin: 0 0 6px; font-size: 18px; line-height: 1.25; color: #2b1f00; }
+.cta-box p { font-size: 13.5px; line-height: 1.5; margin: 0; color: #5c4400; white-space: pre-line; }
+.cta-box .link-btn { color: #7a6420; }
 .cta-box .paywall-btn { margin: 12px 0 6px; text-align: center; }
 .cta-box .link-btn { display: block; margin: 0 auto; }
 
@@ -305,3 +307,14 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 .voucher-box .message-btn { display: inline-block; }
 .voucher-box .voucher-logo { display: block; margin: 0 auto 10px; }
 .voucher-box .voucher-logo img { height: 72px; width: auto; max-width: 200px; object-fit: contain; display: block; margin: 0 auto; mix-blend-mode: multiply; }
+
+/* Archiv im Ergebnis als ruhige Liste */
+.archive-list { margin: 10px 0 10px; border-top: 1px solid var(--line); }
+.arch-row { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 11px 2px;
+  background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; color: var(--ink); cursor: pointer; text-align: left; }
+.arch-row b { font-size: 15px; font-weight: 600; }
+.arch-row .st { font-size: 14px; color: var(--muted); }
+.arch-row:not(.won):not(.lost):not(.lockedrow) .st { color: var(--ink); font-weight: 600; }
+.arch-row.won .st { color: var(--correct); }
+.arch-row.lockedrow { color: #9a9584; }
+.arch-row:hover:not(.lockedrow) b { text-decoration: underline; }

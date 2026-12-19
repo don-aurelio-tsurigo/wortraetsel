@@ -923,6 +923,13 @@ admin.get("/p/:id/words", async (c) => {
             Neue Wörter in der Liste kommen ans Ende, ausser sie werden dort «zufällig eingemischt».
             Zielnummer eintippen und Enter verschiebt ein Wort direkt an diese Stelle.
           </p>
+          <form class="inline" method="post" action={`/admin/p/${puzzle.id}/listorder/insert`}
+            style="margin: 0 0 12px; flex-wrap: wrap; gap: 8px">
+            <input type="text" name="word" required placeholder="Neues Wort" maxlength={len}
+              style={`width: ${len * 22 + 60}px; text-transform: uppercase; font-family: monospace`} />
+            <button type="submit" class="small">＋ Einfügen</button>
+            <span class="hint" style="margin: 0">Kommt zuoberst in die Warteschlange und in die Liste «{list.name}». Danach per ⠿ an den gewünschten Tag ziehen.</span>
+          </form>
           <div class="inline" style="margin-bottom: 8px">
             <ConfirmButton action={`/admin/p/${puzzle.id}/listorder/shuffle`} label="Zufällig mischen" confirm="Reihenfolge dieses Rätsels zufällig neu mischen?" class="small secondary" />
             <ConfirmButton action={`/admin/p/${puzzle.id}/listorder/reset`} label="Reihenfolge der Liste übernehmen" confirm="Eigene Reihenfolge verwerfen und die der Liste übernehmen?" class="small secondary" />
@@ -1706,6 +1713,53 @@ admin.post("/p/:id/listorder/move", async (c) => {
   order.splice(target, 0, word);
   await savePuzzleOrder(c.env.DB, puzzle.id, order);
   return back(c, path);
+});
+
+// Wort direkt in der Warteschlange eines Rätsels einfügen; kommt automatisch in die globale Liste
+admin.post("/p/:id/listorder/insert", async (c) => {
+  const puzzle = await loadListPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const path = `/admin/p/${puzzle.id}/words`;
+  const list = await c.env.DB.prepare("SELECT * FROM word_lists WHERE id = ?").bind(puzzle.word_list_id).first<WordListRow>();
+  if (!list) return c.notFound();
+  const body = await c.req.parseBody();
+  const word = str(body.word).trim().toUpperCase();
+  const err = validateWordleSolution(word, list.word_length);
+  if (err) return back(c, path, { err });
+
+  const order = await upcomingListWords(c.env.DB, puzzle.id, list.id);
+  const inList = await c.env.DB.prepare("SELECT 1 FROM word_list_items WHERE list_id = ? AND word = ?")
+    .bind(list.id, word).first();
+  if (inList && !order.includes(word)) {
+    return back(c, path, { err: `${word} hatte dieses Rätsel schon einmal.` });
+  }
+  if (!inList) {
+    const max = await c.env.DB.prepare("SELECT COALESCE(MAX(position), 0) AS m FROM word_list_items WHERE list_id = ?")
+      .bind(list.id).first<{ m: number }>();
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO word_list_items (id, list_id, word, position) VALUES (?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), list.id, word, (max?.m ?? 0) + 1),
+      touchList(c.env.DB, list.id),
+    ]);
+  }
+  const rest = order.filter((w) => w !== word);
+  // Zuoberst einfügen, aber ein heute fälliges, noch nicht aktiviertes Wort nicht verdrängen
+  const today = todayZurich();
+  const [todayRow, pausesRes] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT 1 FROM puzzle_entries WHERE puzzle_id = ? AND played_on = ?").bind(puzzle.id, today),
+    c.env.DB.prepare("SELECT * FROM puzzle_pauses WHERE puzzle_id = ?").bind(puzzle.id),
+  ]);
+  const todayPending = todayRow.results.length === 0
+    && isPuzzleDay(today, parseWeekdays(puzzle), pausesRes.results as PauseRow[]);
+  rest.splice(todayPending ? Math.min(1, rest.length) : 0, 0, word);
+  await savePuzzleOrder(c.env.DB, puzzle.id, rest);
+
+  const notes: string[] = [];
+  notes.push(inList
+    ? `${word} war schon in der Liste und steht jetzt zuoberst. Zieh es an den gewünschten Tag.`
+    : `${word} steht jetzt zuoberst und ist in der Liste «${list.name}». Zieh es an den gewünschten Tag.`);
+  if (list.language === "de" && list.word_length === 5 && !isInDictionary(word)) notes.push("Nicht im Wörterbuch (funktioniert trotzdem).");
+  return back(c, path, { ok: notes.join(" ") });
 });
 
 admin.post("/p/:id/listorder/shuffle", async (c) => {

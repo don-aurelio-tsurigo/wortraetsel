@@ -545,6 +545,23 @@
     return tile;
   }
 
+  // Zeile in der Archiv-Liste im Ergebnis: «Fr 13.11.  ······  Spielen →»
+  function archiveRow(archive, item) {
+    const playable = archivePlayable(archive, item);
+    const row = el("button", "arch-row " + (playable ? item.status : "lockedrow"));
+    row.type = "button";
+    const d = new Date(item.date + "T12:00:00Z");
+    const label = WEEKDAYS[(d.getUTCDay() + 6) % 7].slice(0, 2) + " " + d.getUTCDate() + "." + (d.getUTCMonth() + 1) + ".";
+    const right = !playable ? Object.assign(el("span", "st lock-st"), { innerHTML: LOCK_SVG })
+      : el("span", "st", item.status === "won" ? "✓ Gelöst" : item.status === "lost" ? "✗ Verloren" : item.status === "started" ? "Weiterspielen →" : "Spielen →");
+    row.append(el("b", null, label), right);
+    row.addEventListener("click", () => {
+      if (playable) playArchive(item.id);
+      else teaserClick("archive");
+    });
+    return row;
+  }
+
   function archiveLead(archive) {
     if (archive.unlocked) return "Keine Lust zu warten? Spiel weiter im Archiv.";
     if (archive.freeRemaining > 0) {
@@ -556,10 +573,10 @@
   function renderArchiveStrip(archive) {
     const box = section("Archiv · " + archive.count + " Rätsel", archive.unlocked || archive.freeRemaining > 0 ? null : "archive");
     box.appendChild(el("p", null, archiveLead(archive)));
-    const strip = el("div", "archive-strip");
-    archive.items.slice(0, 5).forEach((item) => strip.appendChild(archiveTile(archive, item)));
-    box.appendChild(strip);
-    const all = el("button", "text-btn", "Alle " + archive.count + " Rätsel ansehen");
+    const list = el("div", "archive-list");
+    archive.items.slice(0, 3).forEach((item) => list.appendChild(archiveRow(archive, item)));
+    box.appendChild(list);
+    const all = el("button", "text-btn", "Alle " + archive.count + " Rätsel");
     all.type = "button";
     all.addEventListener("click", openArchive);
     box.appendChild(all);
@@ -568,8 +585,8 @@
 
   function memberCta(archiveCount) {
     const msg = pick(cfg.messages.paywall) || {
-      title: "Mehr rätseln mit einer Membership",
-      text: "Als Member spielst du alle {archiv} Rätsel im Archiv, siehst deine ganze Statistik und wie du im Vergleich zu allen anderen abschneidest.",
+      title: "Du willst mehr?",
+      text: "Member spielen alle {archiv} Rätsel im Archiv, sehen ihre ganze Statistik und ihren Rang unter allen.",
       buttonText: cfg.ctaUrl ? "Member werden" : null,
       buttonUrl: cfg.ctaUrl,
     };
