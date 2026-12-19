@@ -298,7 +298,8 @@
 
     // Läuft eine Aktion mit Gutschein, hat sie Vorrang: keine Calls to Action ausser denen der Aktion selbst
     const voucherShown = !!(won && cfg.voucher);
-    if (msg) {
+    // Bei Gutschein nur Texte zeigen, die für die Aktion selbst geschrieben wurden
+    if (msg && (!voucherShown || msg.fromAction)) {
       $("resultMessageText").textContent = msg.text;
       const btn = $("resultMessageBtn");
       if (msg.buttonText && msg.buttonUrl && (!voucherShown || msg.fromAction)) {
@@ -931,6 +932,18 @@
     box.textContent = "";
     box.classList.toggle("hidden", !v);
     if (!v) return;
+    // Logo des Partners zuoberst, damit klar ist, wer das Gipfeli spendiert
+    const act = cfg.action;
+    if (act && act.logoUrl) {
+      const wrap = document.createElement(act.partnerUrl ? "a" : "div");
+      wrap.className = "voucher-logo";
+      if (act.partnerUrl) { wrap.href = act.partnerUrl; wrap.target = "_blank"; wrap.rel = "noopener"; }
+      const img = document.createElement("img");
+      img.src = act.logoUrl;
+      img.alt = act.partnerName || "";
+      wrap.appendChild(img);
+      box.appendChild(wrap);
+    }
     const title = document.createElement("p");
     title.className = "voucher-title";
     const text = document.createElement("p");

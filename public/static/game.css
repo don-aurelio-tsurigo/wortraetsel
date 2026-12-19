@@ -303,3 +303,5 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 .voucher-box .voucher-text { margin: 0 0 10px; font-size: 14px; color: #444; }
 .voucher-box .voucher-hint { margin: 10px 0 0; font-size: 12px; color: #666; }
 .voucher-box .message-btn { display: inline-block; }
+.voucher-box .voucher-logo { display: block; margin: 0 auto 10px; }
+.voucher-box .voucher-logo img { height: 72px; width: auto; max-width: 200px; object-fit: contain; display: block; margin: 0 auto; mix-blend-mode: multiply; }
