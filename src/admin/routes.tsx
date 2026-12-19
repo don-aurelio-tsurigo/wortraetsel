@@ -930,22 +930,20 @@ admin.get("/p/:id/words", async (c) => {
         </> : null}
         {upcoming.length === 0 ? <p>Leer.</p> : (
           <table class="sortable">
-            <thead><tr><th></th><th>#</th><th>Wort</th><th>Tag</th><th>Datum</th><th>Kampagne</th><th></th><th></th></tr></thead>
+            <thead><tr><th></th><th>Datum</th><th>#</th><th>Wort</th><th>Kampagne</th><th></th><th></th></tr></thead>
             <tbody>
               {upcoming.map((e, i) => {
                 const d = dates[i];
-                const wd = d ? isoWeekday(d) : 0;
                 const newWeek = !!d && i > 0 && !!dates[i - 1] && isoWeek(dates[i - 1]) !== isoWeek(d);
                 return (
-                <tr data-pos={i + 1} class={newWeek ? `week-start wd${wd}` : `wd${wd}`}>
+                <tr data-pos={i + 1} class={newWeek ? "week-start" : ""}>
                   <td class="grip" title="Ziehen zum Verschieben">⠿</td>
-                  <td class="num">{i + 1}</td>
-                  <td class="mono"><strong>{e.solution}</strong></td>
-                  <td class="wday">{d ? <span class="wd-pill">{WEEKDAYS_LONG[wd - 1]}</span> : "–"}</td>
                   <td class="wdate">
-                    {d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ""}
+                    {d ? <><span class="wd-short">{formatDateCH(d).slice(0, 2)}</span> {formatDateCH(d).slice(3)}</> : "–"}
                     {d && (i === 0 || newWeek) ? <span class="kw">KW {isoWeek(d)}</span> : null}
                   </td>
+                  <td class="num">{i + 1}</td>
+                  <td class="mono"><strong>{e.solution}</strong></td>
                   <td class="camp">{d ? <><ActionOn date={d} /><CampaignLink date={d} word={e.solution} /></> : null}</td>
                   <td>
                     {puzzle.type === "wordle" && (!list || list.language === "de") && !isInDictionary(e.solution)

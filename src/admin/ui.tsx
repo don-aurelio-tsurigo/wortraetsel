@@ -87,13 +87,7 @@ h3.msg-group { font-size: 14px; margin: 14px 0 6px; }
 /* Wochentage in der Warteschlange */
 tr.week-start td { border-top: 2px solid var(--ink); }
 td.wday { white-space: nowrap; }
-.wd-pill { display: inline-block; min-width: 86px; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; text-align: center; }
-tr.wd1 .wd-pill { background: #e3eefc; color: #1d4f91; }
-tr.wd2 .wd-pill { background: #e5f5e8; color: #1f6b34; }
-tr.wd3 .wd-pill { background: #fff1d6; color: #8a5a00; }
-tr.wd4 .wd-pill { background: #f6e3f3; color: #84306f; }
-tr.wd5 .wd-pill { background: #fde4e1; color: #9b2c1f; }
-tr.wd6 .wd-pill, tr.wd7 .wd-pill { background: #eee; color: #555; }
+td.wdate .wd-short { display: inline-block; width: 24px; font-weight: 700; }
 td.wdate { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.wdate .kw { margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--ink); background: var(--line); border-radius: 4px; padding: 1px 5px; }
 td.camp { white-space: nowrap; font-size: 13px; }
