@@ -286,6 +286,9 @@ admin.get("/p/:id/general", async (c) => {
         <label>Header (HTML) <span class="hint">erscheint über dem Rätsel; leer lassen für keinen Header. Bilder mit voller URL einbinden, z.B. &lt;img src="https://…/banner.png" alt="6iBrief"&gt;</span></label>
         <textarea name="header_html" rows={5} style="font-family: ui-monospace, monospace; font-size: 13px">{puzzle.header_html ?? ""}</textarea>
 
+        <label>Impressum-Link <span class="hint">erscheint unten auf der Rätselseite, z.B. https://6ibrief.ch/impressum</span></label>
+        <input type="url" name="impressum_url" value={puzzle.impressum_url ?? ""} placeholder="https://" />
+
         <label>Logo <span class="hint">PNG, JPG, SVG oder WebP, max. 1 MB; wird klein zwischen den Knöpfen angezeigt</span></label>
         {puzzle.logo_key ? (
           <img class="logo-preview" src={`/${puzzle.slug}/logo?v=${encodeURIComponent(puzzle.logo_key)}`} alt="Logo" />
@@ -403,14 +406,16 @@ admin.post("/p/:id/general", async (c) => {
   if (puzzle.logo_key && logoKey !== puzzle.logo_key) await c.env.FILES.delete(puzzle.logo_key);
 
   const headerHtml = typeof body.header_html === "string" ? body.header_html.trim() : "";
+  const impressum = normalizeUrl(body.impressum_url);
+  if (impressum.error) return back(c, path, { err: `Impressum: ${impressum.error}` });
   if (headerHtml.length > 20000) return back(c, path, { err: "Header-HTML ist zu lang (max. 20'000 Zeichen)." });
 
   await c.env.DB.prepare(
     `UPDATE puzzles SET name = ?, slug = ?, type = ?, accent_color = ?, logo_key = ?, weekdays = ?, active = ?,
-       share_text = ?, header_html = ?, updated_at = datetime('now') WHERE id = ?`,
+       share_text = ?, header_html = ?, impressum_url = ?, updated_at = datetime('now') WHERE id = ?`,
   )
     .bind(name, slug, type, normalizeColor(body.accent_color), logoKey, JSON.stringify(weekdays),
-      body.active === "1" ? 1 : 0, str(body.share_text) || null, headerHtml || null, puzzle.id)
+      body.active === "1" ? 1 : 0, str(body.share_text) || null, headerHtml || null, impressum.url, puzzle.id)
     .run();
 
   const warn = weekdays.length === 0 ? " Achtung: keine Wochentage gewählt – es kommen keine neuen Wörter." : "";

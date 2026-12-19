@@ -32,6 +32,7 @@ export interface PuzzleRow {
   winback_url: string | null;
   share_text: string | null;
   header_html: string | null;
+  impressum_url: string | null;
   created_at: string;
   updated_at: string;
 }
