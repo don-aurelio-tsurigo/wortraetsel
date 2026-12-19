@@ -156,6 +156,5 @@ export const SLOTS: { id: Slot; label: string; hint: string; button: boolean; ti
   { id: "win_title", label: "Titel bei Sieg", hint: "Zufällig gewählte Überschrift im Sieg-Dialog, z.B. «Chapeau!». Mit Datum: fixe Überschrift an diesem Tag.", button: false, title: false },
   { id: "win", label: "Sprüche bei Sieg", hint: "Pro Sieg wird einer zufällig gezogen. Hat ein Text ein Datum, kommt an diesem Tag nur er. Optional mit Button.", button: true, title: false },
   { id: "lose", label: "Sprüche bei Niederlage", hint: "Pro Niederlage wird einer zufällig gezogen. Hat ein Text ein Datum, kommt an diesem Tag nur er. Optional mit Button.", button: true, title: false },
-  { id: "trial_hint", label: "Trial-Hinweis", hint: "Erscheint, wenn noch 5 oder weniger Gratis-Rätsel übrig sind. Platzhalter: {rest} = Gratis-Rätsel nach dem heutigen", button: true, title: false, memberOnlyHidden: true },
-  { id: "paywall", label: "Paywall / Member-Teaser", hint: "Weiche Paywall: Kasten unter den gesperrten Extras im Ergebnis (Platzhalter {archiv} = Anzahl Archiv-Rätsel). Harte Paywall: Sperre nach Ablauf des Trials (Platzhalter {naechstesGratis} = z.B. «Montag, 19. Oktober»).", button: true, title: true, memberOnlyHidden: true },
+  { id: "paywall", label: "Member-Box", hint: "Gelbe Karte unter den gesperrten Extras im Ergebnis, nur für Nicht-Member. Platzhalter {archiv} = Anzahl Archiv-Rätsel.", button: true, title: true, memberOnlyHidden: true },
 ];

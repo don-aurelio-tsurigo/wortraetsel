@@ -218,55 +218,7 @@
     setTimeout(() => row.querySelectorAll(".tile").forEach((t) => t.classList.remove("shake")), 350);
   }
 
-  // ---- Hinweise, Paywall, Ergebnis ----
-  function renderHint(trialRemaining) {
-    const hintEl = $("hint");
-    const msg = pick(cfg.messages.trial_hint);
-    const hardTrial = cfg.puzzle.paywallStyle === "hard" && !state.archiveDate;
-    if (hardTrial && cfg.access && cfg.access.kind === "trial" && trialRemaining !== null && trialRemaining <= 5 && msg) {
-      hintEl.innerHTML = "";
-      const span = document.createElement("span");
-      span.textContent = fill(msg.text, { rest: trialRemaining });
-      hintEl.appendChild(span);
-      if (msg.buttonText && msg.buttonUrl) {
-        const a = document.createElement("a");
-        a.href = msg.buttonUrl;
-        a.target = "_blank";
-        a.rel = "noopener";
-        a.textContent = msg.buttonText;
-        hintEl.appendChild(a);
-      }
-      hintEl.classList.remove("hidden");
-    } else {
-      hintEl.classList.add("hidden");
-    }
-  }
-
-  function showPaywall(access) {
-    state.blocked = true;
-    const msg = pick(cfg.messages.paywall) || {
-      title: "Deine Gratis-Rätsel sind aufgebraucht",
-      text: "Mit einer Membership rätselst du unbegrenzt mit. Dein nächstes Gratis-Rätsel gibt es am {naechstesGratis}.",
-      buttonText: cfg.ctaUrl ? "Member werden" : null,
-      buttonUrl: cfg.ctaUrl,
-    };
-    const vars = { naechstesGratis: formatNextFree(access && access.nextFree) };
-    $("paywallTitle").textContent = fill(msg.title || "Deine Gratis-Rätsel sind aufgebraucht", vars);
-    $("paywallText").textContent = fill(msg.text, vars);
-    const btn = $("paywallBtn");
-    if (msg.buttonText && msg.buttonUrl) {
-      btn.textContent = msg.buttonText;
-      btn.href = msg.buttonUrl;
-      btn.classList.remove("hidden");
-    } else {
-      btn.classList.add("hidden");
-    }
-    $("graceBtn").classList.toggle("hidden", !cfg.graceAvailable);
-    $("graceMsg").textContent = "";
-    $("paywall").classList.remove("hidden");
-    renderBoard();
-  }
-
+  // ---- Ergebnis ----
   function buildShareGrid() {
     const emoji = { correct: "🟩", present: "🟧", absent: "⬜" };
     return state.board.map((row) => row.feedback.map((f) => emoji[f]).join(" ")).join("\n");
@@ -754,29 +706,6 @@
   $("closeHelp").addEventListener("click", hideHelp);
   $("helpModal").addEventListener("click", (e) => { if (e.target === $("helpModal")) hideHelp(); });
 
-  $("graceBtn").addEventListener("click", async () => {
-    $("graceBtn").disabled = true;
-    try {
-      const res = await apiFetch(API + "/grace", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(identity),
-      });
-      const data = await res.json();
-      if (data.ok) {
-        $("paywall").classList.add("hidden");
-        state.blocked = false;
-        await load();
-        setMessage("Für 48 Stunden freigeschaltet. Viel Spass!", "");
-      } else {
-        $("graceMsg").textContent = data.error || "Das hat nicht geklappt.";
-      }
-    } catch (e) {
-      $("graceMsg").textContent = "Verbindung fehlgeschlagen.";
-    }
-    $("graceBtn").disabled = false;
-  });
-
   // ---- Eingabe ----
   function handleKey(key) {
     if (state.finished || state.animating || state.blocked || !state.wordId) return;
@@ -857,11 +786,6 @@
       openArchive();
       return;
     }
-    if (res.status === 402 && data.paywall) {
-      state.animating = false;
-      showPaywall(data.access);
-      return;
-    }
     if (!res.ok) {
       state.animating = false;
       setMessage(data.error || "Fehler bei der Anfrage.", "error");
@@ -883,7 +807,6 @@
     updateKeyStates(letters, data.feedback);
     state.letters = new Array(state.wordLength).fill("");
     state.cursor = 0;
-    if (data.trialRemaining !== null && data.trialRemaining !== undefined) renderHint(data.trialRemaining);
 
     if (data.finished) {
       state.finished = true;
@@ -1046,11 +969,8 @@
     updateArchiveBtn();
     renderBoard();
     renderKeyboard();
-    renderHint(data.access ? data.access.trialRemaining : null);
-
-    if (!data.play && data.access && data.access.kind === "blocked") {
-      if (state.archiveDate) openArchive();
-      else showPaywall(data.access);
+    if (!data.play && data.access && data.access.kind === "blocked" && state.archiveDate) {
+      openArchive();
     } else if (state.finished) {
       showResult(data.extras);
     } else if (!data.play && !storeGet(HELP_SEEN_KEY)) {

@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { actionForDay } from "../lib/actions";
 import { checkPreviewToken } from "../lib/auth";
 import { issueVoucher, voucherUrl } from "../lib/vouchers";
-import { computeAccess, GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
+import { GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
 import { todayZurich, zurichMidnightMs } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
 import { getEntryForDay, isPuzzleDay, nextPuzzleDay, parseWeekdays } from "../lib/schedule";
@@ -96,25 +96,6 @@ async function loadPlay(db: D1Database, puzzleId: string, uid: string, entryId: 
     .prepare("SELECT * FROM plays WHERE puzzle_id = ? AND uid = ? AND entry_id = ?")
     .bind(puzzleId, uid, entryId)
     .first<PlayRow>();
-}
-
-async function recordPaywallView(db: D1Database, puzzleId: string, identity: Identity, today: string, shadow: boolean) {
-  await db.batch([
-    db.prepare("INSERT OR IGNORE INTO paywall_views (puzzle_id, uid, date, segment, shadow) VALUES (?, ?, ?, ?, ?)")
-      .bind(puzzleId, identity.uid, today, identity.segment, shadow ? 1 : 0),
-    ...(shadow ? [] : [
-      db.prepare("UPDATE players SET paywall_seen_at = COALESCE(paywall_seen_at, datetime('now')) WHERE uid = ?").bind(identity.uid),
-    ]),
-  ]);
-}
-
-/** Wie viele Gratis-Spiele nach den bisherigen noch übrig sind (harte Paywall). */
-async function trialRemaining(db: D1Database, puzzle: PuzzleRow, uid: string) {
-  const row = await db
-    .prepare("SELECT COUNT(*) AS n FROM plays WHERE puzzle_id = ? AND uid = ? AND access != 'member' AND archive = 0")
-    .bind(puzzle.id, uid)
-    .first<{ n: number }>();
-  return Math.max(0, puzzle.trial_limit - (row?.n ?? 0));
 }
 
 /**
@@ -439,7 +420,6 @@ api.get("/:slug/state", async (c) => {
     maxAttempts: maxAttempts(puzzle),
     shareText: puzzle.share_text,
     weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
-    paywallStyle: puzzle.paywall_style,
   };
 
   // Archiv-Rätsel?
@@ -472,7 +452,6 @@ api.get("/:slug/state", async (c) => {
     access = {
       ...base,
       kind: play.access as AccessInfo["kind"],
-      trialRemaining: play.access === "trial" && !archiveDate ? await trialRemaining(db, puzzle, identity.uid) : null,
     };
   } else if (archiveDate) {
     const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
@@ -480,15 +459,9 @@ api.get("/:slug/state", async (c) => {
       ? { ...base, kind: freeAccessKind(identity, player) }
       : arch.freeRemaining ? { ...base, kind: "trial", trialRemaining: arch.freeRemaining - 1 }
       : { ...base, kind: "blocked" };
-  } else if (puzzle.paywall_style === "soft") {
-    access = { ...base, kind: freeAccessKind(identity, player) };
   } else {
-    access = await computeAccess(db, puzzle, player, identity.segment, today);
-    if (access.kind === "blocked" || access.kind === "shadow") {
-      await recordPaywallView(db, puzzle.id, identity, today, access.kind === "shadow");
-    }
-    // Im Testbetrieb merkt die Person nichts
-    if (access.kind === "shadow") access = { ...access, kind: "open", nextFree: null };
+    // Das Tagesrätsel ist immer frei
+    access = { ...base, kind: freeAccessKind(identity, player) };
   }
 
   const finished = play && play.won !== null;
@@ -572,15 +545,9 @@ api.post("/:slug/guess", async (c) => {
       const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
       kind = arch.unlocked ? freeAccessKind(identity, player) : arch.freeRemaining ? "trial" : "blocked";
       if (kind === "blocked") return c.json({ archiveLocked: true }, 402);
-    } else if (puzzle.paywall_style === "soft") {
-      kind = freeAccessKind(identity, player);
     } else {
-      const access = await computeAccess(db, puzzle, player, identity.segment, today);
-      if (access.kind === "blocked") {
-        await recordPaywallView(db, puzzle.id, identity, today, false);
-        return c.json({ paywall: true, access }, 402);
-      }
-      kind = access.kind;
+      // Das Tagesrätsel ist immer frei
+      kind = freeAccessKind(identity, player);
     }
     await db
       .prepare(
@@ -629,8 +596,6 @@ api.post("/:slug/guess", async (c) => {
     finished,
     solution: finished ? entry.solution : null,
     extras: finished ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
-    trialRemaining:
-      play.access === "trial" && !isArchive && attempts === 1 ? await trialRemaining(db, puzzle, identity.uid) : null,
     voucher,
   });
 });

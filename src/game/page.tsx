@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "35";
+const ASSET_VERSION = "36";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -46,7 +46,6 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
             <span id="archiveBarText"></span>
             <button class="link-btn" id="backToToday" type="button">Zum heutigen Rätsel</button>
           </div>
-          <div id="hint" class="hidden"></div>
           {/* Archiv- und Hilfe-Knopf stehen links und rechts neben dem Spielfeld, Meldungen schweben darüber */}
           <div id="boardWrap">
             <button class="side-btn left hidden" id="archiveBtn" type="button" title="Weitere Rätsel im Archiv" aria-label="Archiv öffnen">
@@ -134,16 +133,6 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
             <div id="archiveCta"></div>
             <div class="archive-grid" id="archiveGrid"></div>
             <button class="modal-close" id="closeArchive" type="button">Schliessen</button>
-          </div>
-        </div>
-
-        <div id="paywall" class="paywall hidden">
-          <div class="paywall-card">
-            <h2 id="paywallTitle"></h2>
-            <p id="paywallText"></p>
-            <a class="paywall-btn hidden" id="paywallBtn" href="#" target="_blank" rel="noopener"></a>
-            <button class="link-btn" id="graceBtn">Ich bin schon Member</button>
-            <p class="grace-msg" id="graceMsg"></p>
           </div>
         </div>
 
