@@ -64,7 +64,8 @@
     blocked: false,
     timeSeconds: null,
     archiveDate: null, // gesetzt, wenn ein Archiv-Rätsel läuft
-    todayDone: false, // heutiges Rätsel fertig gespielt -> Kalender-Knopf sichtbar
+    todayDone: false, // heutiges Rätsel fertig gespielt -> Archiv-Knopf sichtbar
+    archiveLocked: false, // Archiv nur für Member -> Schloss am Archiv-Knopf
   };
 
   const $ = (id) => document.getElementById(id);
@@ -551,6 +552,8 @@
     root.innerHTML = "";
     if (!extras) return;
     const unlocked = extras.unlocked;
+    state.archiveLocked = !unlocked;
+    updateArchiveBtn();
     const seen = [];
     if (extras.rank) {
       root.appendChild(renderRank(extras.rank, unlocked));
@@ -614,9 +617,11 @@
 
   $("archiveBtn").addEventListener("click", openArchive);
 
-  // Der Kalender erscheint erst, wenn das heutige Rätsel gespielt ist (oder im Archiv)
+  // Der Archiv-Knopf erscheint erst, wenn das heutige Rätsel gespielt ist (oder im Archiv)
   function updateArchiveBtn() {
     $("archiveBtn").classList.toggle("hidden", !(state.todayDone || state.archiveDate));
+    $("archiveBtn").classList.toggle("locked", state.archiveLocked);
+    $("archiveBtn").setAttribute("aria-label", state.archiveLocked ? "Archiv öffnen (nur für Member)" : "Archiv öffnen");
   }
   $("closeArchive").addEventListener("click", () => $("archiveModal").classList.add("hidden"));
   $("archiveModal").addEventListener("click", (e) => { if (e.target === $("archiveModal")) $("archiveModal").classList.add("hidden"); });

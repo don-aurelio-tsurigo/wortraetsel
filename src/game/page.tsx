@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "12";
+const ASSET_VERSION = "13";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -50,8 +50,16 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
           <div id="hint" class="hidden"></div>
           {/* Archiv- und Hilfe-Knopf stehen links und rechts neben dem Spielfeld, Meldungen schweben darüber */}
           <div id="boardWrap">
-            <button class="side-btn left hidden" id="archiveBtn" type="button" title="Archiv" aria-label="Archiv öffnen">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
+            <button class="side-btn left hidden" id="archiveBtn" type="button" title="Weitere Rätsel im Archiv" aria-label="Archiv öffnen">
+              {/* Mini-Spielfeld als Symbol für «weitere Rätsel» */}
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="2" width="5.5" height="5.5" rx="1.2" /><rect x="9.25" y="2" width="5.5" height="5.5" rx="1.2" /><rect x="16.5" y="2" width="5.5" height="5.5" rx="1.2" />
+                <rect x="2" y="9.25" width="5.5" height="5.5" rx="1.2" /><rect x="9.25" y="9.25" width="5.5" height="5.5" rx="1.2" /><rect x="16.5" y="9.25" width="5.5" height="5.5" rx="1.2" opacity=".35" />
+                <rect x="2" y="16.5" width="5.5" height="5.5" rx="1.2" opacity=".35" /><rect x="9.25" y="16.5" width="5.5" height="5.5" rx="1.2" opacity=".35" /><rect x="16.5" y="16.5" width="5.5" height="5.5" rx="1.2" opacity=".35" />
+              </svg>
+              <span class="lock-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1zm2 0h6V7a3 3 0 0 0-6 0v3z" /></svg>
+              </span>
             </button>
             <div id="board"></div>
             <button class="side-btn right" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>

@@ -39,6 +39,12 @@ html, body {
 .side-btn.left { left: calc(-1 * (var(--side-btn) + var(--side-gap))); }
 .side-btn.right { right: calc(-1 * (var(--side-btn) + var(--side-gap))); }
 .side-btn:hover { border-color: var(--accent); color: var(--accent); }
+/* Schloss-Badge am Archiv-Knopf für Nicht-Member */
+.lock-badge {
+  display: none; position: absolute; right: -5px; bottom: -5px; width: 17px; height: 17px; border-radius: 50%;
+  background: var(--ink); color: #fff; border: 2px solid #fff; align-items: center; justify-content: center;
+}
+#archiveBtn.locked .lock-badge { display: flex; }
 
 #archiveBar {
   width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
