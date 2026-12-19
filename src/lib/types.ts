@@ -33,6 +33,7 @@ export interface PuzzleRow {
   share_text: string | null;
   header_html: string | null;
   impressum_url: string | null;
+  newsletter_platform: "mailchimp" | "beehiiv";
   created_at: string;
   updated_at: string;
 }

@@ -64,6 +64,17 @@ Mailchimp-Link: `https://<domain>/<slug>?id=*|MMERGE3|**|UNIQID|*`
 
 Die Person ist immer die UNIQID (letzte 10 Zeichen).
 
+beehiiv-Links (per Dynamic Content je nach Status einen davon zeigen):
+
+| Link | Status |
+|---|---|
+| `https://<domain>/<slug>?bh={{subscriber_id}}&m=1` | Member |
+| `https://<domain>/<slug>?bh={{subscriber_id}}` | Nicht-Member |
+| `https://<domain>/<slug>?bh={{subscriber_id}}&m=-1` | ehemalig (optional) |
+
+Der Browser macht daraus `bh1:<id>` / `bh0:<id>` / `bh-1:<id>`; die Person ist `bh:<subscriber_id>`.
+Ein nicht ersetzter Platzhalter (z.B. in der Web-Ansicht) wird ignoriert.
+
 ## Erstes Deployment
 
 ```bash

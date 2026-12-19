@@ -247,6 +247,8 @@ admin.get("/p/:id/general", async (c) => {
   const weekdays = parseWeekdays(puzzle);
   const origin = new URL(c.req.url).origin;
   const mailchimpLink = `${origin}/${puzzle.slug}?id=*|MMERGE3|**|UNIQID|*`;
+  const beehiivMemberLink = `${origin}/${puzzle.slug}?bh={{subscriber_id}}&m=1`;
+  const beehiivLink = `${origin}/${puzzle.slug}?bh={{subscriber_id}}`;
   const today = todayZurich();
 
   return c.html(
@@ -279,6 +281,12 @@ admin.get("/p/:id/general", async (c) => {
             <input type="color" name="accent_color" value={puzzle.accent_color ?? "#1a1a1b"} />
           </div>
         </div>
+
+        <label>Newsletter-Plattform <span class="hint">bestimmt, welche Links unten zum Einfügen angezeigt werden</span></label>
+        <select name="newsletter_platform">
+          <option value="mailchimp" selected={puzzle.newsletter_platform !== "beehiiv"}>Mailchimp</option>
+          <option value="beehiiv" selected={puzzle.newsletter_platform === "beehiiv"}>beehiiv</option>
+        </select>
 
         <label>Text beim Teilen <span class="hint">wird unter das Ergebnis gehängt, z.B. «6iBrief abonnieren und mitspielen: 6iBrief.ch/abonnieren»</span></label>
         <input type="text" name="share_text" value={puzzle.share_text ?? ""} />
@@ -317,6 +325,32 @@ admin.get("/p/:id/general", async (c) => {
         <div class="actions"><button type="submit">Speichern</button></div>
       </form>
 
+      {puzzle.newsletter_platform === "beehiiv" ? (
+      <div class="card">
+        <h2 style="margin-top: 0">Links für beehiiv</h2>
+        <p class="hint">
+          Mit «Dynamic Content» zwei Varianten in den Newsletter einfügen: Member sehen den ersten Link,
+          alle anderen den zweiten. beehiiv ersetzt <code>{"{{subscriber_id}}"}</code> pro Empfänger:in.
+          Optional für Ehemalige: <code>&amp;m=-1</code> statt <code>&amp;m=1</code>.
+        </p>
+        <label>Für Member</label>
+        <div class="snippet">
+          <input type="text" id="bh-member-link" value={beehiivMemberLink} readonly />
+          <button type="button" class="secondary"
+            onclick="navigator.clipboard.writeText(document.getElementById('bh-member-link').value);this.textContent='Kopiert ✓'">
+            Kopieren
+          </button>
+        </div>
+        <label>Für alle anderen</label>
+        <div class="snippet">
+          <input type="text" id="bh-link" value={beehiivLink} readonly />
+          <button type="button" class="secondary"
+            onclick="navigator.clipboard.writeText(document.getElementById('bh-link').value);this.textContent='Kopiert ✓'">
+            Kopieren
+          </button>
+        </div>
+      </div>
+      ) : (
       <div class="card">
         <h2 style="margin-top: 0">Link für Mailchimp</h2>
         <p class="hint">
@@ -331,6 +365,7 @@ admin.get("/p/:id/general", async (c) => {
           </button>
         </div>
       </div>
+      )}
 
       <div class="card">
         <h2 style="margin-top: 0">Pausen</h2>
@@ -412,10 +447,10 @@ admin.post("/p/:id/general", async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE puzzles SET name = ?, slug = ?, type = ?, accent_color = ?, logo_key = ?, weekdays = ?, active = ?,
-       share_text = ?, header_html = ?, impressum_url = ?, updated_at = datetime('now') WHERE id = ?`,
+       share_text = ?, header_html = ?, impressum_url = ?, newsletter_platform = ?, updated_at = datetime('now') WHERE id = ?`,
   )
     .bind(name, slug, type, normalizeColor(body.accent_color), logoKey, JSON.stringify(weekdays),
-      body.active === "1" ? 1 : 0, str(body.share_text) || null, headerHtml || null, impressum.url, puzzle.id)
+      body.active === "1" ? 1 : 0, str(body.share_text) || null, headerHtml || null, impressum.url, body.newsletter_platform === "beehiiv" ? "beehiiv" : "mailchimp", puzzle.id)
     .run();
 
   const warn = weekdays.length === 0 ? " Achtung: keine Wochentage gewählt – es kommen keine neuen Wörter." : "";

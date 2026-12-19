@@ -28,15 +28,24 @@
   // ---- Identität ----
   // Die ID aus dem Newsletter merken und aus der Adresszeile entfernen, damit ein
   // geteilter Link nicht den eigenen Member-Status weitergibt.
+  // Mailchimp: ?id=*|MMERGE3|**|UNIQID|*
+  // beehiiv:   ?bh={{subscriber_id}}&m=1 (Member) bzw. ohne m (alle anderen), per Dynamic Content
   const params = new URLSearchParams(location.search);
   let playerId = params.get("id");
-  if (playerId && !playerId.includes("*|")) {
+  const bh = params.get("bh");
+  if (bh && !bh.includes("{")) {
+    const m = params.get("m");
+    playerId = "bh" + (m === "1" ? "1" : m === "-1" ? "-1" : "0") + ":" + bh;
+  }
+  if (playerId && !playerId.includes("*|") && !playerId.includes("{")) {
     storeSet("raetsel_id", playerId);
   } else {
     playerId = storeGet("raetsel_id");
   }
-  if (params.has("id")) {
+  if (params.has("id") || params.has("bh") || params.has("m")) {
     params.delete("id");
+    params.delete("bh");
+    params.delete("m");
     const qs = params.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
