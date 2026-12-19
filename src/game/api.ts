@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { actionForDay } from "../lib/actions";
 import { checkPreviewToken } from "../lib/auth";
 import { computeAccess, GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
 import { todayZurich, zurichMidnightMs } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
 import { getEntryForDay, isPuzzleDay, nextPuzzleDay, parseWeekdays } from "../lib/schedule";
-import type { EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } from "../lib/types";
+import type { ActionRow, EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } from "../lib/types";
 import { isInDictionary, parseSettings, wordLength } from "../lib/validation";
 import { nicknameFor, nicknameSuffix, splitLines } from "../lib/nicknames";
 import { evaluateGuess, type Feedback } from "../lib/wordle";
@@ -119,7 +120,36 @@ async function trialRemaining(db: D1Database, puzzle: PuzzleRow, uid: string) {
  * Texte für einen Rätseltag. Texte mit Datum (show_on) erscheinen nur an diesem Tag; gibt es für einen
  * Platz (z.B. «Sprüche bei Sieg») an dem Tag einen solchen Text, ersetzt er die Zufallsauswahl.
  */
-async function messagesFor(db: D1Database, puzzle: PuzzleRow, segment: "member" | "nonmember" | "former", day: string) {
+/** Die Aktion, die heute für diese Person läuft (Partner-Banner, Farbe, eigene Sprüche). */
+async function activeActionFor(db: D1Database, puzzle: PuzzleRow, segment: "member" | "nonmember" | "former", day: string) {
+  const { results } = await db
+    .prepare("SELECT * FROM puzzle_actions WHERE puzzle_id = ? AND active = 1")
+    .bind(puzzle.id)
+    .all<ActionRow>();
+  const group = segment === "member" ? "member" : "nonmember";
+  return actionForDay(results.filter((a) => a.audience === "all" || a.audience === group), day);
+}
+
+function publicAction(puzzle: PuzzleRow, a: ActionRow | null) {
+  if (!a) return null;
+  return {
+    name: a.name,
+    emoji: a.emoji,
+    label: a.partner_label,
+    partnerName: a.partner_name,
+    partnerUrl: a.partner_url,
+    logoUrl: a.partner_logo_key ? `/${puzzle.slug}/partner/${a.id}?v=${encodeURIComponent(a.partner_logo_key)}` : null,
+    accentColor: a.accent_color,
+  };
+}
+
+async function messagesFor(
+  db: D1Database,
+  puzzle: PuzzleRow,
+  segment: "member" | "nonmember" | "former",
+  day: string,
+  actionId: string | null,
+) {
   // Ehemalige bekommen ihre eigenen Rückhol-Texte; wo es für einen Platz keine gibt, die Nicht-Member-Texte.
   const segments = segment === "former" ? ["all", "nonmember", "former"] : ["all", segment];
   const { results: all } = await db
@@ -127,12 +157,19 @@ async function messagesFor(db: D1Database, puzzle: PuzzleRow, segment: "member" 
       `SELECT * FROM puzzle_messages
        WHERE puzzle_id = ? AND active = 1 AND segment IN (${segments.map(() => "?").join(", ")})
          AND (show_on IS NULL OR show_on = ?)
+         AND (action_id IS NULL OR action_id = ?)
        ORDER BY sort_order, created_at`,
     )
-    .bind(puzzle.id, ...segments, day)
+    .bind(puzzle.id, ...segments, day, actionId ?? "")
     .all<MessageRow>();
+  // Pro Platz: Tageskampagne vor Aktion vor den zufälligen Sprüchen
   const datedSlots = new Set(all.filter((m) => m.show_on).map((m) => m.slot));
-  const candidates = all.filter((m) => !datedSlots.has(m.slot) || m.show_on);
+  const actionSlots = new Set(all.filter((m) => m.action_id).map((m) => m.slot));
+  const candidates = all.filter((m) =>
+    datedSlots.has(m.slot) ? !!m.show_on
+    : actionSlots.has(m.slot) ? !!m.action_id
+    : true,
+  );
   const formerSlots = new Set(candidates.filter((m) => m.segment === "former").map((m) => m.slot));
   const results = candidates.filter((m) => !(m.segment === "nonmember" && formerSlots.has(m.slot)));
   const defaultUrl =
@@ -401,10 +438,13 @@ api.get("/:slug/state", async (c) => {
     archiveDate = archived.played_on;
   }
 
-  const { messages, ctaUrl } = await messagesFor(db, puzzle, segment, archiveDate ?? today);
+  // Aktionen gelten nur fürs heutige Rätsel, nicht im Archiv
+  const action = archiveDate ? null : await activeActionFor(db, puzzle, segment, today);
+  const { messages, ctaUrl } = await messagesFor(db, puzzle, segment, archiveDate ?? today, action?.id ?? null);
+  const actionInfo = publicAction(puzzle, action);
 
   if (!entry) {
-    return c.json({ ok: true, puzzle: info, segment, available: false, messages, ctaUrl });
+    return c.json({ ok: true, puzzle: info, segment, available: false, messages, ctaUrl, action: actionInfo });
   }
 
   const play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
@@ -450,6 +490,7 @@ api.get("/:slug/state", async (c) => {
     extras: finished ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
     messages,
     ctaUrl,
+    action: actionInfo,
   });
 });
 

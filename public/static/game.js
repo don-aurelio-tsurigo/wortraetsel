@@ -879,6 +879,47 @@
     renderKeyboard();
   }
 
+  // ---- Aktion (Partner-Banner und Farbe) ----
+  const BASE_ACCENT = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  function renderAction(action) {
+    const bar = $("actionBar");
+    document.documentElement.style.setProperty("--accent", (action && action.accentColor) || BASE_ACCENT);
+    bar.textContent = "";
+    bar.classList.toggle("hidden", !action);
+    if (!action) return;
+    const inner = document.createElement(action.partnerUrl ? "a" : "div");
+    inner.className = "action-inner";
+    if (action.partnerUrl) {
+      inner.href = action.partnerUrl;
+      inner.target = "_blank";
+      inner.rel = "noopener";
+    }
+    const title = document.createElement("span");
+    title.className = "action-title";
+    title.textContent = (action.emoji ? action.emoji + " " : "") + action.name;
+    inner.appendChild(title);
+    if (action.partnerName || action.logoUrl) {
+      const by = document.createElement("span");
+      by.className = "action-by";
+      const label = document.createElement("span");
+      label.className = "action-label";
+      label.textContent = action.label || "präsentiert von";
+      by.appendChild(label);
+      if (action.logoUrl) {
+        const img = document.createElement("img");
+        img.src = action.logoUrl;
+        img.alt = action.partnerName || "";
+        by.appendChild(img);
+      } else {
+        const name = document.createElement("strong");
+        name.textContent = action.partnerName;
+        by.appendChild(name);
+      }
+      inner.appendChild(by);
+    }
+    bar.appendChild(inner);
+  }
+
   // ---- Laden ----
   async function load(entryId) {
     let data;
@@ -893,6 +934,7 @@
       return;
     }
     cfg = data;
+    renderAction(data.action || null);
     state.wordLength = data.puzzle.wordLength;
     state.maxAttempts = data.puzzle.maxAttempts;
     document.documentElement.style.setProperty("--cols", String(state.wordLength));

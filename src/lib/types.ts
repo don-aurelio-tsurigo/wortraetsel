@@ -60,6 +60,34 @@ export interface MessageRow {
   active: number;
   sort_order: number;
   show_on: string | null;
+  action_id: string | null;
+}
+
+export type ActionAudience = "all" | "member" | "nonmember";
+export const ACTION_AUDIENCES: Record<ActionAudience, string> = {
+  all: "Alle",
+  member: "Nur Member",
+  nonmember: "Nur Nicht-Member (inkl. Ehemalige)",
+};
+
+export interface ActionRow {
+  id: string;
+  puzzle_id: string;
+  name: string;
+  emoji: string | null;
+  weekdays: string;
+  start_date: string;
+  end_date: string | null;
+  skip_dates: string;
+  audience: ActionAudience;
+  partner_label: string | null;
+  partner_name: string | null;
+  partner_url: string | null;
+  partner_logo_key: string | null;
+  accent_color: string | null;
+  active: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export type ListLanguage = "de" | "en" | "other";

@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "23";
+const ASSET_VERSION = "27";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -40,6 +40,8 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
         ) : null}
         <div id="app" data-slug={puzzle.slug} data-preview={preview ?? undefined}>
           <h1 class="sr-only">{puzzle.name}</h1>
+          {/* Partner-Banner einer Aktion, z.B. «Gipfel der Woche, präsentiert von …» (füllt game.js) */}
+          <div id="actionBar" class="hidden"></div>
           <div id="archiveBar" class="hidden">
             <span id="archiveBarText"></span>
             <button class="link-btn" id="backToToday" type="button">Zum heutigen Rätsel</button>

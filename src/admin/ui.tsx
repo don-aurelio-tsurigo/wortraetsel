@@ -106,6 +106,11 @@ fieldset.camp-group legend { font-weight: 700; padding: 0 6px; }
 .camp-form .actions { align-items: center; }
 a.camp-add { color: var(--muted); text-decoration: none; opacity: .55; }
 tr:hover a.camp-add, a.camp-add:focus { opacity: 1; text-decoration: underline; }
+a.act-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #ffe9c7; color: #6b3d00; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+a.act-pill:hover { background: #ffd89a; }
+.act-row { display: flex; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--line, #e5e2da); }
+.act-main { display: grid; gap: 4px; min-width: 240px; flex: 1; }
+.act-buttons { gap: 6px; }
 a.camp-on { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #fff1d6; color: #6b4600; text-decoration: none; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 td.grip { width: 22px; cursor: grab; color: #b3ae9f; font-size: 18px; user-select: none; touch-action: none; }
 tr.dragging { opacity: .45; background: #f0eee6; }
@@ -255,7 +260,7 @@ export const Flash: FC<{ ok?: string; err?: string }> = ({ ok, err }) => (
   </>
 );
 
-export type PuzzleTab = "general" | "access" | "texts" | "words" | "stats";
+export type PuzzleTab = "general" | "access" | "texts" | "words" | "stats" | "actions";
 
 export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle, tab }) => {
   // Vorne das Tagesgeschäft, hinten (rechts, dezenter) die Einstellungen, die sich selten ändern.
@@ -263,6 +268,7 @@ export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle
     ["words", "Wörter"],
     ["stats", "Statistik"],
     ["texts", "Texte & CTAs"],
+    ["actions", "Aktionen"],
   ];
   const settings: [PuzzleTab, string][] = [
     ["access", "Zugang"],

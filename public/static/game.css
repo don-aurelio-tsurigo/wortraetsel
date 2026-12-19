@@ -284,3 +284,14 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 
 /* Vorschau inaktiver Rätsel (nur aus dem Backend) */
 #previewBar { background: #fff1d6; color: #6b4600; text-align: center; font-size: 13px; font-weight: 600; padding: 8px 12px; border-bottom: 1px solid #f0d9a8; }
+
+/* Aktion: Partner-Banner über dem Spielfeld */
+#actionBar { margin: 0 0 12px; width: 100%; max-width: 342px; box-sizing: border-box; }
+#actionBar .action-inner { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap;
+  padding: 8px 12px; border-radius: 12px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, #fff);
+  color: inherit; text-decoration: none; }
+#actionBar a.action-inner:hover { background: color-mix(in srgb, var(--accent) 18%, #fff); }
+#actionBar .action-title { font-weight: 700; font-size: 15px; }
+#actionBar .action-by { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: #555; flex-shrink: 0; white-space: nowrap; margin-left: auto; }
+#actionBar .action-by img { height: 32px; width: auto; max-width: 130px; object-fit: contain; display: block; }
+#actionBar .action-by strong { font-size: 14px; color: #111; }

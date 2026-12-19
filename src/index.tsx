@@ -36,6 +36,27 @@ app.get("/:slug/logo", async (c) => {
   });
 });
 
+// Partner-Logo einer Aktion aus R2
+app.get("/:slug/partner/:actionId", async (c) => {
+  const action = await c.env.DB.prepare(
+    "SELECT a.partner_logo_key FROM puzzle_actions a JOIN puzzles p ON p.id = a.puzzle_id WHERE p.slug = ? AND a.id = ?",
+  )
+    .bind(c.req.param("slug"), c.req.param("actionId"))
+    .first<{ partner_logo_key: string | null }>();
+  if (!action?.partner_logo_key) return c.notFound();
+  const obj = await c.env.FILES.get(action.partner_logo_key);
+  if (!obj) return c.notFound();
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "Cache-Control": "public, max-age=3600",
+      ETag: obj.httpEtag,
+      // SVGs dürfen kein Script ausführen
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+    },
+  });
+});
+
 app.get("/:slug", async (c) => {
   const puzzle = await c.env.DB.prepare("SELECT * FROM puzzles WHERE slug = ?")
     .bind(c.req.param("slug"))

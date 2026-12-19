@@ -13,13 +13,17 @@ import {
   requireAdmin,
   startSession,
 } from "../lib/auth";
+import { actionForDay, actionSkipDates, actionWeekdays, describeSchedule, nextActionDates, parseDateInput } from "../lib/actions";
 import { addDays, formatDateCH, isoWeek, isoWeekday, todayZurich, WEEKDAYS_LONG } from "../lib/dates";
 import { isPuzzleDay, parseWeekdays, projectDates, savePuzzleOrder, upcomingListWords } from "../lib/schedule";
 import {
+  ACTION_AUDIENCES,
   LIST_LANGUAGES,
   PUZZLE_TYPES,
   SEGMENTS,
   SLOTS,
+  type ActionAudience,
+  type ActionRow,
   type EntryRow,
   type Env,
   type ListLanguage,
@@ -624,7 +628,7 @@ admin.get("/p/:id/texts", async (c) => {
   const segment = (SEGMENTS.find((s) => s.id === c.req.query("segment"))?.id ?? "all") as Segment;
   const segmentInfo = SEGMENTS.find((s) => s.id === segment)!;
   const { results } = await c.env.DB.prepare(
-    "SELECT * FROM puzzle_messages WHERE puzzle_id = ? AND segment = ? ORDER BY sort_order, created_at",
+    "SELECT * FROM puzzle_messages WHERE puzzle_id = ? AND segment = ? AND action_id IS NULL ORDER BY sort_order, created_at",
   ).bind(puzzle.id, segment).all<MessageRow>();
   const base = `/admin/p/${puzzle.id}/texts`;
   const today = todayZurich();
@@ -856,6 +860,11 @@ admin.get("/p/:id/words", async (c) => {
   ).bind(puzzle.id).all<Pick<MessageRow, "show_on" | "slot" | "segment" | "text" | "button_text">>();
   const campaigns = new Map<string, typeof datedMsgs>();
   for (const m of datedMsgs) campaigns.set(m.show_on!, [...(campaigns.get(m.show_on!) ?? []), m]);
+  const actions = await loadActions(c.env.DB, puzzle.id);
+  const ActionOn = ({ date }: { date: string }) => {
+    const a = actionForDay(actions, date);
+    return a ? <><ActionPill puzzleId={puzzle.id} action={a} />{" "}</> : null;
+  };
   const dayUrl = (date: string, word: string) => `/admin/p/${puzzle.id}/day/${date}?word=${encodeURIComponent(word)}`;
   const CampaignLink = ({ date, word }: { date: string; word: string }) => {
     const msgs = campaigns.get(date);
@@ -893,7 +902,7 @@ admin.get("/p/:id/words", async (c) => {
           <div><strong>{upcoming.length}</strong><span>in der Warteschlange</span></div>
           <div><strong>{dates.length ? formatDateCH(dates[dates.length - 1]) : "–"}</strong><span>reicht bis</span></div>
         </div>
-        {todayWord ? <p style="margin: 12px 0 0">Kampagne heute: <CampaignLink date={today} word={todayWord} /></p> : null}
+        {todayWord ? <p style="margin: 12px 0 0">Kampagne heute: <ActionOn date={today} /><CampaignLink date={today} word={todayWord} /></p> : null}
       </div>
 
       {list ? null : <form class="card" method="post" action={base}>
@@ -937,7 +946,7 @@ admin.get("/p/:id/words", async (c) => {
                     {d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ""}
                     {d && (i === 0 || newWeek) ? <span class="kw">KW {isoWeek(d)}</span> : null}
                   </td>
-                  <td class="camp">{d ? <CampaignLink date={d} word={e.solution} /> : null}</td>
+                  <td class="camp">{d ? <><ActionOn date={d} /><CampaignLink date={d} word={e.solution} /></> : null}</td>
                   <td>
                     {puzzle.type === "wordle" && (!list || list.language === "de") && !isInDictionary(e.solution)
                       ? <span class="badge warn" title="Nicht in der Wortliste. Das Spiel akzeptiert es trotzdem als Lösung.">nicht in Wortliste</span>
@@ -980,7 +989,7 @@ admin.get("/p/:id/words", async (c) => {
             <tbody>
               {played.map((e) => (
                 <tr><td style="width: 160px">{formatDateCH(e.played_on!)}</td><td class="mono">{e.solution}</td>
-                  <td class="camp">{campaigns.has(e.played_on!) ? <CampaignLink date={e.played_on!} word={e.solution} /> : null}</td></tr>
+                  <td class="camp"><ActionOn date={e.played_on!} />{campaigns.has(e.played_on!) ? <CampaignLink date={e.played_on!} word={e.solution} /> : null}</td></tr>
               ))}
             </tbody>
           </table>
@@ -1143,6 +1152,386 @@ admin.post("/p/:id/day/:date", async (c) => {
     return c.json({ ok: true, active: (left[0]?.n ?? 0) > 0, buttonText: first?.buttonText ?? null, text: first?.text ?? "Kampagne" });
   }
   return back(c, `/admin/p/${puzzle.id}/words`, { ok: `Kampagne für ${formatDateCH(date)} gespeichert.` });
+});
+
+// ─── Aktionen: wiederkehrende Kampagnen mit Partner ─────────────
+
+const MAX_PARTNER_LOGO_BYTES = 1024 * 1024;
+const PARTNER_LOGO_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/svg+xml": "svg",
+  "image/webp": "webp",
+};
+
+async function loadActions(db: D1Database, puzzleId: string) {
+  const { results } = await db
+    .prepare("SELECT * FROM puzzle_actions WHERE puzzle_id = ? ORDER BY created_at")
+    .bind(puzzleId)
+    .all<ActionRow>();
+  return results;
+}
+
+async function loadAction(c: Ctx, puzzleId: string): Promise<ActionRow | null> {
+  return c.env.DB.prepare("SELECT * FROM puzzle_actions WHERE id = ? AND puzzle_id = ?")
+    .bind(c.req.param("actionId"), puzzleId)
+    .first<ActionRow>();
+}
+
+const ActionPill: FC<{ puzzleId: string; action: ActionRow }> = ({ puzzleId, action }) => (
+  <a class="act-pill" href={`/admin/p/${puzzleId}/actions/${action.id}`} title={`Aktion: ${describeSchedule(action)}`}>
+    {action.emoji ? `${action.emoji} ` : "★ "}{action.name}
+  </a>
+);
+
+const ActionForm: FC<{ puzzle: PuzzleRow; action: ActionRow | null; msgs: MessageRow[] }> = ({ puzzle, action, msgs }) => {
+  const a = action;
+  const days = a ? actionWeekdays(a) : [5];
+  const skip = a ? actionSkipDates(a) : [];
+  const get = (segment: string, slot: string) => msgs.find((m) => m.slot === slot && m.segment === segment);
+  const today = todayZurich();
+  const upcoming = a ? nextActionDates(a, today, 6) : [];
+  return (
+    <form class="card" method="post" enctype="multipart/form-data"
+      action={a ? `/admin/p/${puzzle.id}/actions/${a.id}` : `/admin/p/${puzzle.id}/actions`}>
+      <h2 style="margin-top: 0">{a ? `${a.emoji ?? ""} ${a.name}` : "Neue Aktion"}</h2>
+      {a ? (
+        <p class="hint" style="margin-top: 0">
+          Nächste Termine: {upcoming.length ? upcoming.map((d) => formatDateCH(d)).join(" · ") : "keine"}
+        </p>
+      ) : null}
+
+      <div class="row">
+        <div style="flex: 3">
+          <label>Name <span class="hint">erscheint im Spiel als Titel des Banners</span></label>
+          <input type="text" name="name" value={a?.name ?? ""} placeholder="Gipfel der Woche" required />
+        </div>
+        <div style="flex: 1">
+          <label>Emoji</label>
+          <input type="text" name="emoji" value={a?.emoji ?? ""} placeholder="🥐" maxlength={8} />
+        </div>
+      </div>
+
+      <h3>Wann</h3>
+      <label>Wochentage</label>
+      <div>
+        {WEEKDAY_LABELS.map((l, i) => (
+          <label class="check" style="display: inline-flex; margin-right: 12px">
+            <input type="checkbox" name="weekdays" value={String(i + 1)} checked={days.includes(i + 1)} /> {l}
+          </label>
+        ))}
+      </div>
+      <div class="row">
+        <div>
+          <label>Ab</label>
+          <input type="date" name="start_date" value={a?.start_date ?? today} required />
+        </div>
+        <div>
+          <label>Bis <span class="hint">leer = ohne Ende</span></label>
+          <input type="date" name="end_date" value={a?.end_date ?? ""} />
+        </div>
+      </div>
+      <label>Aussetzen an <span class="hint">einzelne Tage ohne Aktion, z.B. Feiertage; ein Datum pro Zeile (TT.MM.JJJJ)</span></label>
+      <textarea name="skip_dates" rows={2} placeholder="02.04.2027">{skip.map((d) => formatDateCH(d).slice(3)).join("\n")}</textarea>
+
+      <label>Für wen</label>
+      <select name="audience" style="max-width: 360px">
+        {Object.entries(ACTION_AUDIENCES).map(([id, label]) => (
+          <option value={id} selected={(a?.audience ?? "all") === id}>{label}</option>
+        ))}
+      </select>
+
+      <h3>Partner <span class="hint">optional</span></h3>
+      <div class="row">
+        <div>
+          <label>Bezeichnung</label>
+          <input type="text" name="partner_label" value={a?.partner_label ?? ""} placeholder="präsentiert von" />
+        </div>
+        <div>
+          <label>Name</label>
+          <input type="text" name="partner_name" value={a?.partner_name ?? ""} placeholder="Bäckerei Beispiel" />
+        </div>
+      </div>
+      <label>Link <span class="hint">ein Klick aufs Banner öffnet ihn</span></label>
+      <input type="url" name="partner_url" value={a?.partner_url ?? ""} placeholder="https://…" />
+      <label>Logo <span class="hint">PNG, JPG, SVG oder WebP, max. 1 MB; ohne Logo steht der Name</span></label>
+      {a?.partner_logo_key ? (
+        <div class="inline">
+          <img class="logo-preview" src={`/${puzzle.slug}/partner/${a.id}?v=${encodeURIComponent(a.partner_logo_key)}`} alt="Logo" />
+          <label class="check"><input type="checkbox" name="remove_logo" value="1" /> Logo entfernen</label>
+        </div>
+      ) : null}
+      <input type="file" name="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" />
+
+      <label>Farbe <span class="hint">ersetzt an diesen Tagen die Akzentfarbe, z.B. #d4881f; leer = wie immer</span></label>
+      <input type="text" name="accent_color" value={a?.accent_color ?? ""} placeholder="#d4881f" style="max-width: 160px" />
+
+      <h3>Sprüche</h3>
+      <p class="hint" style="margin-top: 0">
+        Ersetzen an diesen Tagen die zufälligen Sprüche. Leere Felder = wie immer zufällig.
+        Eine Kampagne für einen einzelnen Tag (in der Wörterliste) hat Vorrang.
+      </p>
+      <div class="row camp-groups">
+        {CAMPAIGN_GROUPS.map((g) => {
+          const btn = get(g.segment, "win") ?? get(g.segment, "lose");
+          return (
+            <fieldset class="camp-group">
+              <legend>{g.label} <span class="hint">{g.hint}</span></legend>
+              {CAMPAIGN_SLOTS.map(({ slot, label }) => (
+                <>
+                  <label>{label}</label>
+                  <textarea name={`${g.segment}_${slot}`} rows={2}>{get(g.segment, slot)?.text ?? ""}</textarea>
+                </>
+              ))}
+              <label>Button-Text</label>
+              <input type="text" name={`${g.segment}_button_text`} value={btn?.button_text ?? ""} />
+              <label>Button-Link <span class="hint">{g.urlHint}</span></label>
+              <input type="url" name={`${g.segment}_button_url`} value={btn?.button_url ?? ""} placeholder="https://…" />
+            </fieldset>
+          );
+        })}
+      </div>
+
+      <label class="check" style="margin-top: 14px">
+        <input type="checkbox" name="active" value="1" checked={a ? !!a.active : true} /> Eingeschaltet
+      </label>
+      <div class="actions">
+        <button type="submit">{a ? "Speichern" : "Aktion anlegen"}</button>
+        <a class="btn secondary" href={`/admin/p/${puzzle.id}/actions`}>Abbrechen</a>
+      </div>
+    </form>
+  );
+};
+
+admin.get("/p/:id/actions", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const today = todayZurich();
+  const actions = await loadActions(c.env.DB, puzzle.id);
+  const { results: dayCampaigns } = await c.env.DB.prepare(
+    `SELECT show_on, MIN(text) AS text, MAX(button_text) AS button_text FROM puzzle_messages
+     WHERE puzzle_id = ? AND show_on >= ? GROUP BY show_on ORDER BY show_on LIMIT 20`,
+  ).bind(puzzle.id, today).all<{ show_on: string; text: string; button_text: string | null }>();
+  const running = actionForDay(actions, today);
+
+  return c.html(
+    <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
+      <PuzzleHeader puzzle={puzzle} tab="actions" />
+      <Flash {...flashFrom(c)} />
+      <div class="card">
+        <div class="inline" style="justify-content: space-between">
+          <h2 style="margin: 0">Wiederkehrende Aktionen</h2>
+          <a class="btn" href={`/admin/p/${puzzle.id}/actions/new`}>＋ Neue Aktion</a>
+        </div>
+        <p class="hint">
+          Eine Aktion läuft automatisch an den gewählten Wochentagen, z.B. jeden Freitag. Sie zeigt ein Partner-Banner über dem
+          Spielfeld, kann die Farbe ändern und eigene Sprüche ausspielen. Sie gilt nur fürs Rätsel des Tages, nicht im Archiv.
+          {running ? <> Heute läuft: <ActionPill puzzleId={puzzle.id} action={running} /></> : null}
+        </p>
+        {actions.length === 0 ? <p>Noch keine Aktion.</p> : actions.map((a) => {
+          const next = nextActionDates(a, today, 3);
+          return (
+            <div class="act-row">
+              <div class="act-main">
+                <div class="inline">
+                  <ActionPill puzzleId={puzzle.id} action={a} />
+                  <span class={a.active ? "badge on" : "badge"}>{a.active ? "eingeschaltet" : "ausgeschaltet"}</span>
+                </div>
+                <div>{describeSchedule(a)}</div>
+                <div class="hint">
+                  {ACTION_AUDIENCES[a.audience]}
+                  {a.partner_name ? ` · ${a.partner_label || "präsentiert von"} ${a.partner_name}` : ""}
+                  {" · "}nächste: {next.length ? next.map((d) => formatDateCH(d)).join(", ") : "keine"}
+                </div>
+              </div>
+              <div class="inline act-buttons">
+                <a class="btn small secondary" href={`/admin/p/${puzzle.id}/actions/${a.id}`}>Bearbeiten</a>
+                <form method="post" action={`/admin/p/${puzzle.id}/actions/${a.id}/toggle`}>
+                  <button class="small secondary" type="submit">{a.active ? "Ausschalten" : "Einschalten"}</button>
+                </form>
+                <ConfirmButton action={`/admin/p/${puzzle.id}/actions/${a.id}/delete`} label="✕"
+                  confirm={`Aktion «${a.name}» mit Logo und Sprüchen löschen?`} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top: 0">Einzelne Tage</h2>
+        <p class="hint">
+          Kampagnen für einen bestimmten Tag trägst du direkt in der <a href={`/admin/p/${puzzle.id}/words`}>Wörterliste</a> ein
+          (Spalte «Kampagne»). Sie haben Vorrang vor einer Aktion am selben Tag.
+        </p>
+        {dayCampaigns.length === 0 ? <p>Keine geplant.</p> : (
+          <table>
+            <tbody>
+              {dayCampaigns.map((d) => (
+                <tr><td style="width: 160px">{formatDateCH(d.show_on)}</td>
+                  <td>📣 {d.button_text ? `«${d.button_text}» · ` : ""}{d.text.slice(0, 80)}{d.text.length > 80 ? "…" : ""}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </Layout>,
+  );
+});
+
+admin.get("/p/:id/actions/new", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  return c.html(
+    <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
+      <PuzzleHeader puzzle={puzzle} tab="actions" />
+      <Flash {...flashFrom(c)} />
+      <p><a href={`/admin/p/${puzzle.id}/actions`}>← alle Aktionen</a></p>
+      <ActionForm puzzle={puzzle} action={null} msgs={[]} />
+    </Layout>,
+  );
+});
+
+admin.get("/p/:id/actions/:actionId", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const action = await loadAction(c, puzzle.id);
+  if (!action) return c.notFound();
+  const { results: msgs } = await c.env.DB.prepare("SELECT * FROM puzzle_messages WHERE action_id = ?")
+    .bind(action.id).all<MessageRow>();
+  return c.html(
+    <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
+      <PuzzleHeader puzzle={puzzle} tab="actions" />
+      <Flash {...flashFrom(c)} />
+      <p><a href={`/admin/p/${puzzle.id}/actions`}>← alle Aktionen</a></p>
+      <ActionForm puzzle={puzzle} action={action} msgs={msgs} />
+    </Layout>,
+  );
+});
+
+/** Anlegen und Bearbeiten: liest das Formular, speichert Aktion, Logo und Sprüche. */
+async function saveAction(c: Ctx, puzzle: PuzzleRow, existing: ActionRow | null) {
+  const self = existing ? `/admin/p/${puzzle.id}/actions/${existing.id}` : `/admin/p/${puzzle.id}/actions/new`;
+  const body = await c.req.parseBody({ all: true });
+  const one = (k: string) => str(Array.isArray(body[k]) ? (body[k] as unknown[])[0] : body[k]);
+
+  const name = one("name");
+  if (!name) return back(c, self, { err: "Bitte einen Namen eingeben." });
+  const weekdays = [...new Set(([] as unknown[]).concat(body.weekdays ?? []).map(Number).filter((d) => d >= 1 && d <= 7))].sort();
+  if (!weekdays.length) return back(c, self, { err: "Bitte mindestens einen Wochentag wählen." });
+  const start = parseDateInput(one("start_date"));
+  if (!start) return back(c, self, { err: "Bitte ein Startdatum wählen." });
+  const endRaw = one("end_date");
+  const end = endRaw ? parseDateInput(endRaw) : null;
+  if (endRaw && !end) return back(c, self, { err: "Das Enddatum ist ungültig." });
+  if (end && end < start) return back(c, self, { err: "Das Enddatum liegt vor dem Start." });
+  const skip: string[] = [];
+  for (const line of one("skip_dates").split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)) {
+    const d = parseDateInput(line);
+    if (!d) return back(c, self, { err: `«${line}» ist kein Datum (TT.MM.JJJJ).` });
+    skip.push(d);
+  }
+  const audience = (Object.keys(ACTION_AUDIENCES).includes(one("audience")) ? one("audience") : "all") as ActionAudience;
+  const partnerUrl = normalizeUrl(one("partner_url"));
+  if (partnerUrl.error) return back(c, self, { err: `Partner-Link: ${partnerUrl.error}` });
+  const colorRaw = one("accent_color");
+  const color = colorRaw ? normalizeColor(colorRaw) : null;
+  if (colorRaw && !color) return back(c, self, { err: "Farbe bitte als #rrggbb, z.B. #d4881f." });
+
+  // Sprüche prüfen, bevor etwas gespeichert wird
+  const texts: { segment: string; slot: string; text: string; buttonText: string | null; url: string | null }[] = [];
+  for (const g of CAMPAIGN_GROUPS) {
+    const url = normalizeUrl(one(`${g.segment}_button_url`));
+    if (url.error) return back(c, self, { err: `${g.label}: ${url.error}` });
+    const buttonText = one(`${g.segment}_button_text`) || null;
+    for (const { slot } of CAMPAIGN_SLOTS) {
+      const text = one(`${g.segment}_${slot}`);
+      if (text) texts.push({ segment: g.segment, slot, text, buttonText, url: url.url });
+    }
+  }
+
+  const id = existing?.id ?? crypto.randomUUID();
+  let logoKey = existing?.partner_logo_key ?? null;
+  const logo = Array.isArray(body.logo) ? body.logo[0] : body.logo;
+  if (logo instanceof File && logo.size > 0) {
+    const ext = PARTNER_LOGO_TYPES[logo.type];
+    if (!ext) return back(c, self, { err: "Logo: nur PNG, JPG, SVG oder WebP." });
+    if (logo.size > MAX_PARTNER_LOGO_BYTES) return back(c, self, { err: "Logo ist grösser als 1 MB." });
+    logoKey = `partners/${id}-${Date.now()}.${ext}`;
+    await c.env.FILES.put(logoKey, await logo.arrayBuffer(), { httpMetadata: { contentType: logo.type } });
+  } else if (one("remove_logo") === "1") {
+    logoKey = null;
+  }
+  if (existing?.partner_logo_key && logoKey !== existing.partner_logo_key) await c.env.FILES.delete(existing.partner_logo_key);
+
+  const values = [
+    name, one("emoji") || null, JSON.stringify(weekdays), start, end, JSON.stringify([...new Set(skip)].sort()), audience,
+    one("partner_label") || null, one("partner_name") || null, partnerUrl.url, logoKey, color, one("active") === "1" ? 1 : 0,
+  ];
+  const db = c.env.DB;
+  const stmts: D1PreparedStatement[] = [
+    existing
+      ? db.prepare(
+          `UPDATE puzzle_actions SET name = ?, emoji = ?, weekdays = ?, start_date = ?, end_date = ?, skip_dates = ?, audience = ?,
+             partner_label = ?, partner_name = ?, partner_url = ?, partner_logo_key = ?, accent_color = ?, active = ?,
+             updated_at = datetime('now') WHERE id = ?`,
+        ).bind(...values, id)
+      : db.prepare(
+          `INSERT INTO puzzle_actions (name, emoji, weekdays, start_date, end_date, skip_dates, audience,
+             partner_label, partner_name, partner_url, partner_logo_key, accent_color, active, id, puzzle_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(...values, id, puzzle.id),
+    // Sprüche der Aktion neu schreiben
+    db.prepare("DELETE FROM puzzle_messages WHERE action_id = ?").bind(id),
+    ...texts.map((t) =>
+      db.prepare(
+        `INSERT INTO puzzle_messages (id, puzzle_id, segment, slot, text, button_text, button_url, action_id, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      ).bind(crypto.randomUUID(), puzzle.id, t.segment, t.slot, t.text, t.buttonText, t.url, id),
+    ),
+    touch(db, puzzle.id),
+  ];
+  await db.batch(stmts);
+  return back(c, `/admin/p/${puzzle.id}/actions`, { ok: `Aktion «${name}» gespeichert.` });
+}
+
+admin.post("/p/:id/actions", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  return saveAction(c, puzzle, null);
+});
+
+admin.post("/p/:id/actions/:actionId", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const action = await loadAction(c, puzzle.id);
+  if (!action) return c.notFound();
+  return saveAction(c, puzzle, action);
+});
+
+admin.post("/p/:id/actions/:actionId/toggle", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const action = await loadAction(c, puzzle.id);
+  if (!action) return c.notFound();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE puzzle_actions SET active = ?, updated_at = datetime('now') WHERE id = ?").bind(action.active ? 0 : 1, action.id),
+    touch(c.env.DB, puzzle.id),
+  ]);
+  return back(c, `/admin/p/${puzzle.id}/actions`, { ok: `«${action.name}» ${action.active ? "ausgeschaltet" : "eingeschaltet"}.` });
+});
+
+admin.post("/p/:id/actions/:actionId/delete", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const action = await loadAction(c, puzzle.id);
+  if (!action) return c.notFound();
+  if (action.partner_logo_key) await c.env.FILES.delete(action.partner_logo_key);
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM puzzle_messages WHERE action_id = ?").bind(action.id),
+    c.env.DB.prepare("DELETE FROM puzzle_actions WHERE id = ?").bind(action.id),
+    touch(c.env.DB, puzzle.id),
+  ]);
+  return back(c, `/admin/p/${puzzle.id}/actions`, { ok: `Aktion «${action.name}» gelöscht.` });
 });
 
 admin.post("/p/:id/words", async (c) => {
