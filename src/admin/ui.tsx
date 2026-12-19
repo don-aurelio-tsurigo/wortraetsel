@@ -67,6 +67,16 @@ details > summary { cursor: pointer; color: var(--accent); font-weight: 600; mar
 .stats div strong { display: block; font-size: 22px; }
 .stats div span { color: var(--muted); font-size: 13px; }
 .danger-zone { border-color: #e7b4ae; }
+.inline-edit { display: flex; flex-direction: column; gap: 6px; }
+.inline-edit input, .inline-edit textarea { border-color: transparent; background: #faf9f6; padding: 6px 8px; min-height: 0; }
+.inline-edit input:hover, .inline-edit textarea:hover { border-color: #e2dfd4; }
+.inline-edit input:focus, .inline-edit textarea:focus { border-color: var(--accent); background: #fff; outline: none; }
+.inline-edit .ie-title { font-weight: 600; }
+.inline-edit .ie-row { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; }
+.inline-edit .ie-row input { font-size: 13px; }
+.ie-status { font-size: 12px; color: var(--muted); min-height: 1em; }
+.ie-status.ok { color: var(--ok); }
+.ie-status.err { color: var(--err); }
 td.grip { width: 22px; cursor: grab; color: #b3ae9f; font-size: 18px; user-select: none; touch-action: none; }
 tr.dragging { opacity: .45; background: #f0eee6; }
 table.sortable.busy { opacity: .6; pointer-events: none; }
@@ -74,6 +84,34 @@ table.sortable.busy { opacity: .6; pointer-events: none; }
 `;
 
 const SORT_JS = `
+// Texte direkt im Feld bearbeiten: beim Verlassen eines geänderten Felds speichern, ohne Neuladen.
+(function () {
+  document.querySelectorAll("form.inline-edit").forEach(function (f) {
+    var status = f.querySelector(".ie-status"), timer;
+    f.querySelectorAll("textarea").forEach(function (t) {
+      var fit = function () { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
+      fit(); t.addEventListener("input", fit);
+    });
+    function save() {
+      if (!f.checkValidity()) { f.reportValidity(); return; }
+      status.className = "ie-status"; status.textContent = "Speichert …";
+      fetch(f.action, { method: "POST", body: new URLSearchParams(new FormData(f)) })
+        .then(function (r) {
+          var u = new URL(r.url);
+          if (!r.ok || u.searchParams.get("err")) throw new Error(u.searchParams.get("err") || "Fehler");
+          status.className = "ie-status ok"; status.textContent = "Gespeichert ✓";
+          clearTimeout(timer); timer = setTimeout(function () { status.textContent = ""; }, 2500);
+        })
+        .catch(function (e) { status.className = "ie-status err"; status.textContent = "Nicht gespeichert: " + e.message; });
+    }
+    f.addEventListener("change", save);
+    f.addEventListener("submit", function (e) { e.preventDefault(); save(); });
+    f.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.target.blur(); }
+    });
+  });
+})();
+
 // Wörter per Drag & Drop am Griff verschieben (Maus und Touch). Speichert über das Verschiebe-Formular der Zeile.
 (function () {
   var y = sessionStorage.getItem("adminScroll");

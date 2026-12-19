@@ -663,22 +663,30 @@ admin.get("/p/:id/texts", async (c) => {
             <p class="hint">{slot.hint}</p>
             {msgs.map((m) => (
               <div class={m.active ? "msg" : "msg inactive"}>
-                <div class="body">
-                  {m.title ? <strong>{m.title}<br /></strong> : null}
-                  {m.text}
-                  {m.button_text ? (
-                    <div class="meta">Button: «{m.button_text}» → {m.button_url ?? "Standard-Link"}</div>
+                <form class="body inline-edit" method="post" action={`${base}/${m.id}`}>
+                  <input type="hidden" name="segment" value={m.segment} />
+                  {slot.title ? <input type="text" name="title" value={m.title ?? ""} placeholder="Titel (optional)" class="ie-title" /> : null}
+                  {slot.id === "win_title"
+                    ? <input type="text" name="text" value={m.text} required />
+                    : <textarea name="text" rows={2} required>{m.text}</textarea>}
+                  {slot.button ? (
+                    <div class="ie-row">
+                      <input type="text" name="button_text" value={m.button_text ?? ""} placeholder="Button-Text (optional)" />
+                      <input type="url" name="button_url" value={m.button_url ?? ""} placeholder="Button-Link, leer = Standard-Link" />
+                    </div>
                   ) : null}
-                </div>
-                <div class="inline" style="align-items: flex-start">
-                  <a class="btn secondary" style="padding: 3px 9px; font-size: 13px" href={`${base}/${m.id}`}>Bearbeiten</a>
+                  <span class="ie-status" aria-live="polite"></span>
+                </form>
+                <div class="inline" style="align-items: flex-start; flex-wrap: nowrap">
                   <form method="post" action={`${base}/${m.id}/toggle`}>
-                    <button class="small secondary" type="submit">{m.active ? "Deaktivieren" : "Aktivieren"}</button>
+                    <button class="small secondary" type="submit" title={m.active ? "Deaktivieren" : "Aktivieren"}>{m.active ? "Aktiv" : "Inaktiv"}</button>
                   </form>
-                  <ConfirmButton action={`${base}/${m.id}/delete`} label="Löschen" confirm="Text löschen?" />
+                  <a class="btn secondary" style="padding: 3px 9px; font-size: 13px" href={`${base}/${m.id}`} title="In andere Gruppe verschieben">Gruppe</a>
+                  <ConfirmButton action={`${base}/${m.id}/delete`} label="✕" confirm="Text löschen?" />
                 </div>
               </div>
             ))}
+            {msgs.length ? <p class="hint" style="margin: 4px 0 0">Direkt ins Feld tippen: wird beim Verlassen des Felds automatisch gespeichert.</p> : null}
             <details>
               <summary>+ Hinzufügen</summary>
               <form method="post" action={base}>
