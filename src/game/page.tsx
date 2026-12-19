@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "9";
+const ASSET_VERSION = "11";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -37,22 +37,26 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
           <div id="customHeader" dangerouslySetInnerHTML={{ __html: puzzle.header_html }} />
         ) : null}
         <div id="app" data-slug={puzzle.slug}>
-          {/* Ohne Logo steht die Meldungszeile zwischen den Knöpfen, damit die Leiste keine eigene Höhe braucht */}
-          <header id="brand" class={logo ? undefined : "compact"}>
-            <button class="head-btn left" id="archiveBtn" type="button" title="Archiv" aria-label="Archiv öffnen">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
-            </button>
-            <h1 class="sr-only">{puzzle.name}</h1>
-            {logo ? <img src={logo} alt="" /> : <div id="message" role="status" aria-live="polite"></div>}
-            <button class="head-btn" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
-          </header>
+          <h1 class="sr-only">{puzzle.name}</h1>
+          {logo ? (
+            <header id="brand">
+              <img src={logo} alt="" />
+            </header>
+          ) : null}
           <div id="archiveBar" class="hidden">
             <span id="archiveBarText"></span>
             <button class="link-btn" id="backToToday" type="button">Zum heutigen Rätsel</button>
           </div>
           <div id="hint" class="hidden"></div>
-          {logo ? <div id="message" role="status" aria-live="polite"></div> : null}
-          <div id="board"></div>
+          {/* Archiv- und Hilfe-Knopf stehen links und rechts neben dem Spielfeld, Meldungen schweben darüber */}
+          <div id="boardWrap">
+            <button class="side-btn left hidden" id="archiveBtn" type="button" title="Archiv" aria-label="Archiv öffnen">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
+            </button>
+            <div id="board"></div>
+            <button class="side-btn right" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
+            <div id="message" role="status" aria-live="polite"></div>
+          </div>
           <div id="keyboard"></div>
           <footer>
             {puzzle.name}

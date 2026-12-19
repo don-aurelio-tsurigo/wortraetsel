@@ -64,6 +64,7 @@
     blocked: false,
     timeSeconds: null,
     archiveDate: null, // gesetzt, wenn ein Archiv-Rätsel läuft
+    todayDone: false, // heutiges Rätsel fertig gespielt -> Kalender-Knopf sichtbar
   };
 
   const $ = (id) => document.getElementById(id);
@@ -92,9 +93,13 @@
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   }
 
-  function setMessage(text, type) {
+  // Meldungen schweben über dem Spielfeld und verschwinden nach ein paar Sekunden (ausser sticky)
+  let messageTimer = null;
+  function setMessage(text, type, sticky) {
+    clearTimeout(messageTimer);
     messageEl.textContent = text || "";
     messageEl.className = type || "";
+    if (text && !sticky) messageTimer = setTimeout(() => { messageEl.textContent = ""; }, 2600);
   }
 
   // ---- Timer: startet beim ersten Buchstaben, übersteht ein Neuladen ----
@@ -608,6 +613,11 @@
   }
 
   $("archiveBtn").addEventListener("click", openArchive);
+
+  // Der Kalender erscheint erst, wenn das heutige Rätsel gespielt ist (oder im Archiv)
+  function updateArchiveBtn() {
+    $("archiveBtn").classList.toggle("hidden", !(state.todayDone || state.archiveDate));
+  }
   $("closeArchive").addEventListener("click", () => $("archiveModal").classList.add("hidden"));
   $("archiveModal").addEventListener("click", (e) => { if (e.target === $("archiveModal")) $("archiveModal").classList.add("hidden"); });
   $("backToToday").addEventListener("click", () => { setMessage(""); load(null); });
@@ -788,6 +798,8 @@
       state.won = !!data.solved;
       state.solution = data.solution;
       state.timeSeconds = elapsedSeconds();
+      if (!state.archiveDate) state.todayDone = true;
+      updateArchiveBtn();
       renderBoard();
       renderKeyboard();
       showResult(data.extras);
@@ -824,11 +836,12 @@
     state.archiveDate = data.archiveDate || null;
     $("archiveBar").classList.toggle("hidden", !state.archiveDate);
     if (state.archiveDate) $("archiveBarText").textContent = "Archiv-Rätsel vom " + formatNextFree(state.archiveDate);
+    updateArchiveBtn();
 
     if (!data.available) {
       renderBoard();
       renderKeyboard();
-      setMessage("Aktuell ist kein Rätsel verfügbar. Schau morgen wieder vorbei!", "error");
+      setMessage("Aktuell ist kein Rätsel verfügbar. Schau morgen wieder vorbei!", "error", true);
       return;
     }
 
@@ -840,7 +853,9 @@
       state.won = data.play.won;
       state.solution = data.play.solution;
       state.timeSeconds = data.play.timeSeconds;
+      if (state.finished && !state.archiveDate) state.todayDone = true;
     }
+    updateArchiveBtn();
     renderBoard();
     renderKeyboard();
     renderHint(data.access ? data.access.trialRemaining : null);
