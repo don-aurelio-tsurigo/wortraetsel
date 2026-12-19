@@ -73,9 +73,9 @@ export const PUZZLE_TYPES: Record<PuzzleType, { label: string; defaultSettings: 
 
 export const SEGMENTS: { id: Segment; label: string; hint: string }[] = [
   { id: "all", label: "Für alle", hint: "Wird allen Gruppen gezeigt, zusätzlich zu den gruppenspezifischen Texten." },
-  { id: "member", label: "Members", hint: "Keine Paywall und kein Trial-Hinweis." },
-  { id: "nonmember", label: "Nicht-Members", hint: "Trial, danach Paywall mit Wochenrätsel." },
-  { id: "former", label: "Ehemalige", hint: "Gleiche Regeln wie Nicht-Members, eigene Rückhol-Texte." },
+  { id: "member", label: "Member", hint: "Keine Paywall und kein Trial-Hinweis." },
+  { id: "nonmember", label: "Nicht-Member", hint: "Trial, danach Paywall mit Wochenrätsel." },
+  { id: "former", label: "Ehemalige", hint: "Gleiche Regeln wie Nicht-Member, eigene Rückhol-Texte." },
 ];
 
 export const SLOTS: { id: Slot; label: string; hint: string; button: boolean; title: boolean; memberOnlyHidden?: boolean }[] = [

@@ -256,7 +256,7 @@ async function archiveInfo(
       date: r.date,
       status: r.won === 1 ? "won" : r.won === 0 ? "lost" : r.attempts !== null ? "started" : "new",
     }));
-  // Das Archiv ist ganz hinter der Paywall: Nicht-Members haben keine Gratis-Archiv-Rätsel
+  // Das Archiv ist ganz hinter der Paywall: Nicht-Member haben keine Gratis-Archiv-Rätsel
   const freeRemaining = unlocked ? null : 0;
   return { unlocked, count: items.length, freeRemaining, items };
 }

@@ -320,7 +320,7 @@
   }
 
   // ---- Member-Extras: Statistik, Rang, Countdown, Archiv ----
-  // Nicht-Members sehen dieselben Bausteine verschwommen. Die echten Zahlen schickt der
+  // Nicht-Member sehen dieselben Bausteine verschwommen. Die echten Zahlen schickt der
   // Server dann gar nicht erst; unter dem Blur stehen Platzhalter.
   const FAKE_STATS = { played: 37, winRate: 89, maxStreak: 14, distribution: [1, 4, 11, 9, 5, 2], bestTime: 71, avgTime: 164 };
   let countdownTimer = null;
@@ -347,7 +347,7 @@
   }
 
   function lockPill(kind) {
-    const pill = el("span", "lock-pill", "🔒 Für Members");
+    const pill = el("span", "lock-pill", "🔒 Für Member");
     pill.addEventListener("click", () => teaserClick(kind));
     return pill;
   }
@@ -479,7 +479,7 @@
     if (archive.freeRemaining > 0) {
       return "Keine Lust zu warten? Probier " + (archive.freeRemaining === 1 ? "ein Archiv-Rätsel" : archive.freeRemaining + " Archiv-Rätsel") + " gratis.";
     }
-    return "Keine Lust zu warten? Members spielen sofort weiter: " + archive.count + " Rätsel im Archiv.";
+    return "Keine Lust zu warten? Member spielen sofort weiter: " + archive.count + " Rätsel im Archiv.";
   }
 
   function renderArchiveStrip(archive) {

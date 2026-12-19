@@ -461,13 +461,13 @@ admin.get("/p/:id/access", async (c) => {
   const puzzle = await loadPuzzle(c);
   if (!puzzle) return c.notFound();
   const styles: [PaywallStyle, string, string][] = [
-    ["soft", "Weich", "Das Tagesrätsel ist für alle frei. Statistik, Rangvergleich und Archiv sind Member-Extras; Nicht-Members sehen sie verschwommen mit Member-Hinweis."],
+    ["soft", "Weich", "Das Tagesrätsel ist für alle frei. Statistik, Rangvergleich und Archiv sind Member-Extras; Nicht-Member sehen sie verschwommen mit Member-Hinweis."],
     ["hard", "Hart", "Nach den Gratis-Spielen und dem Wochenrätsel ist das Tagesrätsel gesperrt."],
   ];
   const modes: [PaywallMode, string, string][] = [
-    ["off", "Aus", "Alle spielen unbegrenzt und sehen alle Extras. Nicht-Members sehen trotzdem ihre CTAs."],
+    ["off", "Aus", "Alle spielen unbegrenzt und sehen alle Extras. Nicht-Member sehen trotzdem ihre CTAs."],
     ["shadow", "Testbetrieb", "Harte Paywall: Spiele werden gezählt, aber niemand wird gesperrt. Weiche Paywall: wie «Aus»."],
-    ["on", "Aktiv", "Die gewählte Paywall gilt für Nicht-Members und Ehemalige."],
+    ["on", "Aktiv", "Die gewählte Paywall gilt für Nicht-Member und Ehemalige."],
   ];
   return c.html(
     <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
@@ -492,7 +492,7 @@ admin.get("/p/:id/access", async (c) => {
 
         <div class="row">
           <div>
-            <label>Gratis-Spiele <span class="hint">nur harte Paywall: Tagesrätsel im Trial (das Archiv ist immer nur für Members)</span></label>
+            <label>Gratis-Spiele <span class="hint">nur harte Paywall: Tagesrätsel im Trial (das Archiv ist immer nur für Member)</span></label>
             <input type="number" name="trial_limit" min="0" max="1000" value={String(puzzle.trial_limit)} required />
           </div>
           <div>
@@ -505,9 +505,9 @@ admin.get("/p/:id/access", async (c) => {
         <p class="hint">
           Standard-Ziele für Buttons. Einzelne Texte unter «Texte & CTAs» können eigene Links haben.
         </p>
-        <label>Membership-Link <span class="hint">für Nicht-Members</span></label>
+        <label>Membership-Link <span class="hint">für Nicht-Member</span></label>
         <input type="url" name="membership_url" value={puzzle.membership_url ?? ""} placeholder="https://mitmachen.tsri.ch" />
-        <label>Rückhol-Link <span class="hint">für ehemalige Members; leer = Membership-Link</span></label>
+        <label>Rückhol-Link <span class="hint">für ehemalige Member; leer = Membership-Link</span></label>
         <input type="url" name="winback_url" value={puzzle.winback_url ?? ""} placeholder="https://…" />
 
         <div class="actions"><button type="submit">Speichern</button></div>
@@ -1015,8 +1015,8 @@ admin.get("/p/:id/stats", async (c) => {
         <div class="stats">
           <div><strong>{total.plays}</strong><span>Spiele</span></div>
           <div><strong>{pct(total.won, total.finished)}</strong><span>Gewinnrate</span></div>
-          <div><strong>{players.member ?? 0}</strong><span>Members</span></div>
-          <div><strong>{players.nonmember ?? 0}</strong><span>Nicht-Members</span></div>
+          <div><strong>{players.member ?? 0}</strong><span>Member</span></div>
+          <div><strong>{players.nonmember ?? 0}</strong><span>Nicht-Member</span></div>
           <div><strong>{players.former ?? 0}</strong><span>Ehemalige</span></div>
           <div><strong>{players.anon ?? 0}</strong><span>ohne Newsletter-Link</span></div>
         </div>
@@ -1072,7 +1072,7 @@ admin.get("/p/:id/stats", async (c) => {
             <table>
               <thead>
                 <tr><th>Tag</th><th>Spiele</th><th>Gewinnrate</th><th>Ø Versuche</th><th>Ø Zeit</th>
-                  <th>Members</th><th>Nicht-M.</th><th>Ehem.</th><th>Anonym</th><th>Paywall</th></tr>
+                  <th>Member</th><th>Nicht-M.</th><th>Ehem.</th><th>Anonym</th><th>Paywall</th></tr>
               </thead>
               <tbody>
                 {rows.map((r) => {

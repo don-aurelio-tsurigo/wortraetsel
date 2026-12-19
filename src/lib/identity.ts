@@ -27,7 +27,7 @@ export function resolveIdentity(id: unknown, anonId: unknown): Identity | null {
   return null;
 }
 
-/** Für Texte & Regeln zählen anonyme Spieler:innen als Nicht-Members. */
+/** Für Texte & Regeln zählen anonyme Spieler:innen als Nicht-Member. */
 export function messageSegment(segment: PlayerSegment): "member" | "nonmember" | "former" {
   return segment === "anon" ? "nonmember" : segment;
 }

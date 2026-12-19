@@ -19,9 +19,9 @@ Wordle in `../Wordle`, das unverändert weiterläuft.
 
 - Der Spielstand liegt auf dem Server (Tabelle `plays`), die Lösung kommt erst nach Spielende in den Browser.
 - Ein Spiel = Person × Rätselwort. Es zählt ab dem ersten gültigen Versuch.
-- Members spielen unbegrenzt und sehen keine Paywall- oder Trial-Texte.
-- **Weiche Paywall (Standard):** Das Tagesrätsel ist für alle frei. Nach dem Spiel sehen Members ihre Statistik, ihren Rang im Vergleich zu allen anderen und können im Archiv frühere Rätsel spielen. Nicht-Members sehen Rang und Statistik verschwommen (der Server schickt dann nur Platzhalter), einen Countdown bis zum nächsten Wort und das Archiv gesperrt (keine Gratis-Archiv-Rätsel; «Gratis-Spiele» gilt nur für die harte Paywall). Die Serie sehen alle. Gesehene und angeklickte Teaser zählt `teaser_events`.
-- **Harte Paywall:** Nicht-Members, Ehemalige und Leute ohne Newsletter-Link: Trial (z.B. 20 Spiele), danach X Gratis-Rätsel pro Woche (Mo–So), sonst Paywall.
+- Member spielen unbegrenzt und sehen keine Paywall- oder Trial-Texte.
+- **Weiche Paywall (Standard):** Das Tagesrätsel ist für alle frei. Nach dem Spiel sehen Member ihre Statistik, ihren Rang im Vergleich zu allen anderen und können im Archiv frühere Rätsel spielen. Nicht-Member sehen Rang und Statistik verschwommen (der Server schickt dann nur Platzhalter), einen Countdown bis zum nächsten Wort und das Archiv gesperrt (keine Gratis-Archiv-Rätsel; «Gratis-Spiele» gilt nur für die harte Paywall). Die Serie sehen alle. Gesehene und angeklickte Teaser zählt `teaser_events`.
+- **Harte Paywall:** Nicht-Member, Ehemalige und Leute ohne Newsletter-Link: Trial (z.B. 20 Spiele), danach X Gratis-Rätsel pro Woche (Mo–So), sonst Paywall.
 - Paywall-Modus «Testbetrieb»: niemand wird gesperrt, die Statistik zählt aber, wer gesperrt worden wäre (bei der weichen Paywall wie «Aus»).
 - Archiv-Spiele zählen nicht für Serie, Rang und Trial.
 - «Ich bin schon Member» schaltet 48 Stunden frei, höchstens einmal in 30 Tagen (WePublish synct nur täglich nach Mailchimp).
@@ -49,7 +49,7 @@ npx wrangler d1 execute raetsel --local --file seed/6ibrief.sql
 Pro Rätsel:
 - **Allgemein:** Name, Slug, Spieltyp, Logo, Akzentfarbe, Wochentage mit neuem Wort, Pausen, Mailchimp-Link
 - **Zugang:** Paywall (aus / Testbetrieb / aktiv), Gratis-Spiele, Gratis-Rätsel pro Woche, Membership- und Rückhol-Link
-- **Texte & CTAs:** pro Gruppe (alle / Members / Nicht-Members / Ehemalige) Sieg-Titel, Sieg- und Niederlage-Sprüche, Trial-Hinweis, Paywall – je mit optionalem Button
+- **Texte & CTAs:** pro Gruppe (alle / Member / Nicht-Member / Ehemalige) Sieg-Titel, Sieg- und Niederlage-Sprüche, Trial-Hinweis, Paywall – je mit optionalem Button
 - **Wörter:** Warteschlange mit voraussichtlichem Datum. Am ersten Aufruf eines Rätseltags wird das nächste Wort fix auf heute gesetzt; an anderen Tagen bleibt das letzte aktiv.
 
 ## Memberstatus
