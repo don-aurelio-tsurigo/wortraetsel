@@ -28,7 +28,7 @@ export function isoWeek(date: string): number {
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
   const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
-  return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
+  return Math.floor(Math.floor((d.getTime() - yearStart) / 86400000) / 7) + 1;
 }
 
 export function formatDateCH(date: string): string {

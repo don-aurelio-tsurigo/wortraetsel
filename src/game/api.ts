@@ -110,14 +110,21 @@ async function trialRemaining(db: D1Database, puzzle: PuzzleRow, uid: string) {
   return Math.max(0, puzzle.trial_limit - (row?.n ?? 0));
 }
 
-async function messagesFor(db: D1Database, puzzle: PuzzleRow, segment: "member" | "nonmember" | "former") {
-  const { results } = await db
+/**
+ * Texte für einen Rätseltag. Texte mit Datum (show_on) erscheinen nur an diesem Tag; gibt es für einen
+ * Platz (z.B. «Sprüche bei Sieg») an dem Tag einen solchen Text, ersetzt er die Zufallsauswahl.
+ */
+async function messagesFor(db: D1Database, puzzle: PuzzleRow, segment: "member" | "nonmember" | "former", day: string) {
+  const { results: all } = await db
     .prepare(
-      `SELECT * FROM puzzle_messages WHERE puzzle_id = ? AND active = 1 AND segment IN ('all', ?)
+      `SELECT * FROM puzzle_messages
+       WHERE puzzle_id = ? AND active = 1 AND segment IN ('all', ?) AND (show_on IS NULL OR show_on = ?)
        ORDER BY sort_order, created_at`,
     )
-    .bind(puzzle.id, segment)
+    .bind(puzzle.id, segment, day)
     .all<MessageRow>();
+  const datedSlots = new Set(all.filter((m) => m.show_on).map((m) => m.slot));
+  const results = all.filter((m) => !datedSlots.has(m.slot) || m.show_on);
   const defaultUrl =
     segment === "nonmember" ? puzzle.membership_url
     : segment === "former" ? puzzle.winback_url ?? puzzle.membership_url
@@ -373,7 +380,6 @@ api.get("/:slug/state", async (c) => {
     weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
     paywallStyle: puzzle.paywall_style,
   };
-  const { messages, ctaUrl } = await messagesFor(db, puzzle, segment);
 
   // Archiv-Rätsel?
   const requested = c.req.query("entry");
@@ -385,6 +391,8 @@ api.get("/:slug/state", async (c) => {
     entry = archived;
     archiveDate = archived.played_on;
   }
+
+  const { messages, ctaUrl } = await messagesFor(db, puzzle, segment, archiveDate ?? today);
 
   if (!entry) {
     return c.json({ ok: true, puzzle: info, segment, available: false, messages, ctaUrl });

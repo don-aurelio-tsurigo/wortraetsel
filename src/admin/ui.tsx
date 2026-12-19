@@ -77,6 +77,10 @@ details > summary { cursor: pointer; color: var(--accent); font-weight: 600; mar
 .inline-edit .ie-title { font-weight: 600; }
 .inline-edit .ie-row { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; }
 .inline-edit .ie-row input { font-size: 13px; }
+.inline-edit .ie-date { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.inline-edit .ie-date label { margin: 0; font-size: 13px; }
+.inline-edit .ie-date input { width: auto; font-size: 13px; padding: 3px 6px; }
+h3.msg-group { font-size: 14px; margin: 14px 0 6px; }
 .ie-status { font-size: 12px; color: var(--muted); min-height: 1em; }
 .ie-status.ok { color: var(--ok); }
 .ie-status.err { color: var(--err); }
@@ -92,6 +96,10 @@ tr.wd5 .wd-pill { background: #fde4e1; color: #9b2c1f; }
 tr.wd6 .wd-pill, tr.wd7 .wd-pill { background: #eee; color: #555; }
 td.wdate { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.wdate .kw { margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--ink); background: var(--line); border-radius: 4px; padding: 1px 5px; }
+td.camp { white-space: nowrap; font-size: 13px; }
+a.camp-add { color: var(--muted); text-decoration: none; opacity: .55; }
+tr:hover a.camp-add, a.camp-add:focus { opacity: 1; text-decoration: underline; }
+a.camp-on { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #fff1d6; color: #6b4600; text-decoration: none; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 td.grip { width: 22px; cursor: grab; color: #b3ae9f; font-size: 18px; user-select: none; touch-action: none; }
 tr.dragging { opacity: .45; background: #f0eee6; }
 table.sortable.busy { opacity: .6; pointer-events: none; }
@@ -119,7 +127,11 @@ const SORT_JS = `
         })
         .catch(function (e) { status.className = "ie-status err"; status.textContent = "Nicht gespeichert: " + e.message; });
     }
-    f.addEventListener("change", save);
+    f.addEventListener("change", function (e) {
+      save();
+      // Datum geändert: Seite neu laden, damit der Text in die richtige Gruppe rutscht
+      if (e.target.name === "show_on") setTimeout(function () { location.reload(); }, 700);
+    });
     f.addEventListener("submit", function (e) { e.preventDefault(); save(); });
     f.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.target.blur(); }
