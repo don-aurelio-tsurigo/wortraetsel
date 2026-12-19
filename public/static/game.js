@@ -250,8 +250,8 @@
 
     // Läuft eine Aktion mit Gutschein, hat sie Vorrang: keine Calls to Action ausser denen der Aktion selbst
     const voucherShown = !!(won && cfg.voucher);
-    // Bei Gutschein nur Texte zeigen, die für die Aktion selbst geschrieben wurden
-    if (msg && (!voucherShown || msg.fromAction)) {
+    // Bei Gutschein steht nur der Gutschein-Kasten, keine Sprüche oder CTAs
+    if (msg && !voucherShown) {
       $("resultMessageText").textContent = msg.text;
       const btn = $("resultMessageBtn");
       if (msg.buttonText && msg.buttonUrl && (!voucherShown || msg.fromAction)) {
