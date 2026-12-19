@@ -21,6 +21,7 @@ import {
   type EntryRow,
   type Env,
   type ListLanguage,
+  type NicknameListRow,
   type WordListItemRow,
   type WordListRow,
   type MessageRow,
@@ -42,6 +43,7 @@ import {
   wordLength,
 } from "../lib/validation";
 import { ConfirmButton, Flash, Layout, PuzzleHeader } from "./ui";
+import { nicknameFor, splitLines } from "../lib/nicknames";
 
 type AppEnv = { Bindings: Env; Variables: { adminEmail: string } };
 type Ctx = Context<AppEnv>;
@@ -164,6 +166,7 @@ admin.get("/", async (c) => {
         <h1>Rätsel</h1>
         <span class="inline">
           <a class="btn secondary" href="/admin/lists">Wortlisten</a>
+          <a class="btn secondary" href="/admin/nicknames">Nicknames</a>
           <a class="btn" href="/admin/new">+ Neues Rätsel</a>
         </span>
       </div>
@@ -257,6 +260,7 @@ admin.get("/p/:id/general", async (c) => {
     "SELECT * FROM puzzle_pauses WHERE puzzle_id = ? ORDER BY start_date",
   ).bind(puzzle.id).all<PauseRow>();
   const weekdays = parseWeekdays(puzzle);
+  const { results: nickLists } = await c.env.DB.prepare("SELECT id, name FROM nickname_lists ORDER BY name").all<{ id: string; name: string }>();
   const origin = new URL(c.req.url).origin;
   const mailchimpLink = `${origin}/${puzzle.slug}?id=*|MMERGE3|**|UNIQID|*`;
   const beehiivMemberLink = `${origin}/${puzzle.slug}?bh={{subscriber_id}}&m=1`;
@@ -298,6 +302,12 @@ admin.get("/p/:id/general", async (c) => {
         <select name="newsletter_platform">
           <option value="mailchimp" selected={puzzle.newsletter_platform !== "beehiiv"}>Mailchimp</option>
           <option value="beehiiv" selected={puzzle.newsletter_platform === "beehiiv"}>beehiiv</option>
+        </select>
+
+        <label>Nicknames in der Rangliste <span class="hint">jede Person bekommt automatisch einen Namen aus dieser Liste · <a href="/admin/nicknames">Listen bearbeiten</a></span></label>
+        <select name="nickname_list_id">
+          <option value="" selected={!puzzle.nickname_list_id}>Neutral («Rätselfan 1234»)</option>
+          {nickLists.map((l) => <option value={l.id} selected={l.id === puzzle.nickname_list_id}>{l.name}</option>)}
         </select>
 
         <label>Text beim Teilen <span class="hint">wird unter das Ergebnis gehängt, z.B. «6iBrief abonnieren und mitspielen: 6iBrief.ch/abonnieren»</span></label>
@@ -459,10 +469,11 @@ admin.post("/p/:id/general", async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE puzzles SET name = ?, slug = ?, type = ?, accent_color = ?, logo_key = ?, weekdays = ?, active = ?,
-       share_text = ?, header_html = ?, impressum_url = ?, newsletter_platform = ?, updated_at = datetime('now') WHERE id = ?`,
+       share_text = ?, header_html = ?, impressum_url = ?, newsletter_platform = ?, nickname_list_id = ?, updated_at = datetime('now') WHERE id = ?`,
   )
     .bind(name, slug, type, normalizeColor(body.accent_color), logoKey, JSON.stringify(weekdays),
-      body.active === "1" ? 1 : 0, str(body.share_text) || null, headerHtml || null, impressum.url, body.newsletter_platform === "beehiiv" ? "beehiiv" : "mailchimp", puzzle.id)
+      body.active === "1" ? 1 : 0, str(body.share_text) || null, headerHtml || null, impressum.url, body.newsletter_platform === "beehiiv" ? "beehiiv" : "mailchimp",
+      str(body.nickname_list_id) || null, puzzle.id)
     .run();
 
   const warn = weekdays.length === 0 ? " Achtung: keine Wochentage gewählt – es kommen keine neuen Wörter." : "";
@@ -1416,6 +1427,124 @@ admin.post("/lists/:listId/delete", async (c) => {
   return back(c, "/admin/lists", { ok: `«${list.name}» gelöscht.` });
 });
 
+// ─── Nickname-Listen ────────────────────────────────────────────
+
+admin.get("/nicknames", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT n.*, (SELECT group_concat(p.name, ', ') FROM puzzles p WHERE p.nickname_list_id = n.id) AS used_by
+     FROM nickname_lists n ORDER BY n.name`,
+  ).all<NicknameListRow & { used_by: string | null }>();
+  return c.html(
+    <Layout title="Nicknames" adminEmail={c.get("adminEmail")}>
+      <p><a href="/admin">← Alle Rätsel</a></p>
+      <h1>Nickname-Listen</h1>
+      <p class="lead">
+        Für die Rangliste bekommt jede Person automatisch einen Namen aus Begriff + Tier, z.B. «Limmat-Luchs».
+        Der Name ist fix aus der ID berechnet und bleibt immer gleich. Welche Liste gilt, stellst du pro Rätsel im Tab «Allgemein» ein.
+      </p>
+      <Flash {...flashFrom(c)} />
+      <div class="card">
+        {results.length === 0 ? <p>Noch keine Listen.</p> : (
+          <table>
+            <thead><tr><th>Name</th><th>Begriffe</th><th>Tiere</th><th>Genutzt von</th></tr></thead>
+            <tbody>
+              {results.map((l) => (
+                <tr>
+                  <td><a href={`/admin/nicknames/${l.id}`}><strong>{l.name}</strong></a></td>
+                  <td>{splitLines(l.prefixes).length}</td>
+                  <td>{splitLines(l.animals).length}</td>
+                  <td>{l.used_by ?? <span class="hint">–</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <form class="card" method="post" action="/admin/nicknames">
+        <h2 style="margin-top: 0">Neue Liste</h2>
+        <label>Name</label><input type="text" name="name" required />
+        <div class="actions"><button type="submit">Anlegen</button></div>
+      </form>
+    </Layout>,
+  );
+});
+
+admin.post("/nicknames", async (c) => {
+  const name = str((await c.req.parseBody()).name);
+  if (!name) return back(c, "/admin/nicknames", { err: "Name fehlt." });
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO nickname_lists (id, name, prefixes, animals) VALUES (?, ?, '', '')").bind(id, name).run();
+  return back(c, `/admin/nicknames/${id}`, { ok: "Liste angelegt. Jetzt Begriffe und Tiere eintragen." });
+});
+
+async function loadNickList(c: Ctx) {
+  return c.env.DB.prepare("SELECT * FROM nickname_lists WHERE id = ?").bind(c.req.param("nickId")).first<NicknameListRow>();
+}
+
+admin.get("/nicknames/:nickId", async (c) => {
+  const list = await loadNickList(c);
+  if (!list) return c.notFound();
+  const prefixes = splitLines(list.prefixes);
+  const animals = splitLines(list.animals);
+  const samples = Array.from({ length: 24 }, (_, i) => nicknameFor(`beispiel-${i}-${list.id}`, prefixes, animals));
+  const base = `/admin/nicknames/${list.id}`;
+  return c.html(
+    <Layout title={list.name} adminEmail={c.get("adminEmail")}>
+      <p><a href="/admin/nicknames">← Alle Nickname-Listen</a></p>
+      <h1>{list.name}</h1>
+      <p class="lead">{prefixes.length} Begriffe × {animals.length} Tiere. Wenn möglich mit gleichem Anfangsbuchstaben («Badi-Biber»).</p>
+      <Flash {...flashFrom(c)} />
+      <div class="card">
+        <h2 style="margin-top: 0">Beispiele</h2>
+        <p>{samples.map((n, i) => <>{i ? " · " : ""}<strong>{n}</strong></>)}</p>
+      </div>
+      <form class="card" method="post" action={base}>
+        <label>Name</label><input type="text" name="name" value={list.name} required />
+        <div class="row">
+          <div>
+            <label>Begriffe <span class="hint">einer pro Zeile: Orte, Essen, …</span></label>
+            <textarea name="prefixes" style="min-height: 360px">{prefixes.join("\n")}</textarea>
+          </div>
+          <div>
+            <label>Tiere <span class="hint">eines pro Zeile, keine Schimpfwort-Tiere</span></label>
+            <textarea name="animals" style="min-height: 360px">{animals.join("\n")}</textarea>
+          </div>
+        </div>
+        <p class="hint">Achtung: Änderungen verteilen die Namen neu. Wer heute «Limmat-Luchs» heisst, kann danach anders heissen.</p>
+        <div class="actions"><button type="submit">Speichern</button></div>
+      </form>
+      <div class="card danger-zone">
+        <h2 style="margin-top: 0">Liste löschen</h2>
+        <p class="hint">Rätsel, die sie nutzen, zeigen danach neutrale Namen («Rätselfan 1234»).</p>
+        <ConfirmButton action={`${base}/delete`} label="Liste löschen" confirm={`«${list.name}» löschen?`} class="danger" />
+      </div>
+    </Layout>,
+  );
+});
+
+admin.post("/nicknames/:nickId", async (c) => {
+  const list = await loadNickList(c);
+  if (!list) return c.notFound();
+  const body = await c.req.parseBody();
+  const name = str(body.name);
+  const prefixes = splitLines(str(body.prefixes)).map((w) => w.slice(0, 40));
+  const animals = splitLines(str(body.animals)).map((w) => w.slice(0, 40));
+  if (!name) return back(c, `/admin/nicknames/${list.id}`, { err: "Name fehlt." });
+  await c.env.DB.prepare("UPDATE nickname_lists SET name = ?, prefixes = ?, animals = ?, updated_at = datetime('now') WHERE id = ?")
+    .bind(name, prefixes.join("\n"), animals.join("\n"), list.id).run();
+  return back(c, `/admin/nicknames/${list.id}`, { ok: "Gespeichert." });
+});
+
+admin.post("/nicknames/:nickId/delete", async (c) => {
+  const list = await loadNickList(c);
+  if (!list) return c.notFound();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE puzzles SET nickname_list_id = NULL WHERE nickname_list_id = ?").bind(list.id),
+    c.env.DB.prepare("DELETE FROM nickname_lists WHERE id = ?").bind(list.id),
+  ]);
+  return back(c, "/admin/nicknames", { ok: `«${list.name}» gelöscht.` });
+});
+
 // ─── Tab: Statistik ─────────────────────────────────────────────
 
 interface DayStats {
@@ -1526,7 +1655,7 @@ admin.get("/p/:id/stats", async (c) => {
           <table>
             <thead><tr><th>Teaser</th><th>Personen gesehen</th><th>Klicks</th><th>Klickrate</th></tr></thead>
             <tbody>
-              {([["rank", "Rang (verschwommen)"], ["stats", "Statistik (verschwommen)"], ["countdown", "Countdown"],
+              {([["rank", "Rang (verschwommen)"], ["leaderboard", "Rangliste (verschwommen)"], ["stats", "Statistik (verschwommen)"], ["countdown", "Countdown"],
                 ["archive", "Archiv (gesperrt)"], ["cta", "Member-Kasten / Button"]] as const).map(([kind, label]) => {
                 const t = teasers.get(kind);
                 return (

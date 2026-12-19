@@ -403,6 +403,52 @@
     return box;
   }
 
+  const FAKE_LEADERS = ["Limmat-Luchs", "Rösti-Rabe", "Badi-Biber", "Gotthard-Gämse", "Tram-Taube"];
+
+  function fmtTime(sec) {
+    if (sec === null || sec === undefined) return "";
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ":" + String(s).padStart(2, "0");
+  }
+
+  function leaderRow(r) {
+    const tr = el("tr", r.me ? "me" : null);
+    tr.append(
+      el("td", "lb-rank", r.rank ? r.rank + "." : "–"),
+      el("td", "lb-name", r.name + (r.me ? " (du)" : "")),
+      el("td", "lb-att", r.attempts ? r.attempts + "/" + state.maxAttempts : ""),
+      el("td", "lb-time", fmtTime(r.time)),
+    );
+    return tr;
+  }
+
+  function renderLeaderboard(lb) {
+    const locked = !!lb.locked;
+    const box = section("Rangliste heute", locked ? "leaderboard" : null);
+    const table = el("table", "leaderboard" + (locked ? " blur" : ""));
+    const body = el("tbody");
+    if (locked) {
+      FAKE_LEADERS.forEach((name, i) => body.appendChild(leaderRow({ rank: i + 1, name: name, attempts: i < 2 ? 3 : 4, time: 41 + i * 17 })));
+      table.appendChild(body);
+      box.appendChild(makeLocked(table, "leaderboard"));
+      return box;
+    }
+    if (!lb.top.length) {
+      box.appendChild(el("p", null, "Heute hat noch niemand gelöst. Sei die erste Person auf der Liste!"));
+    } else {
+      lb.top.forEach((r) => body.appendChild(leaderRow(r)));
+      if (lb.me && lb.me.rank && !lb.top.some((r) => r.me)) {
+        const gap = el("tr", "gap");
+        gap.appendChild(el("td", null, "…"));
+        body.append(gap, leaderRow(lb.me));
+      }
+      table.appendChild(body);
+      box.appendChild(table);
+    }
+    if (lb.me) box.appendChild(el("p", "lb-note", "Dein Name in der Rangliste: " + lb.me.name));
+    return box;
+  }
+
   function renderStats(stats, unlocked) {
     const s = unlocked ? stats : Object.assign({}, FAKE_STATS, { streak: stats.streak });
     const box = section("Deine Statistik", unlocked ? null : "stats");
@@ -567,6 +613,10 @@
     if (extras.rank) {
       root.appendChild(renderRank(extras.rank, unlocked));
       seen.push("rank");
+    }
+    if (extras.leaderboard) {
+      root.appendChild(renderLeaderboard(extras.leaderboard));
+      seen.push("leaderboard");
     }
     if (!state.archiveDate) {
       root.appendChild(renderStats(extras.stats, unlocked));

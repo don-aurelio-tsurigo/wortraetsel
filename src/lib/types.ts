@@ -35,6 +35,7 @@ export interface PuzzleRow {
   impressum_url: string | null;
   newsletter_platform: "mailchimp" | "beehiiv";
   word_list_id: string | null;
+  nickname_list_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -68,6 +69,15 @@ export interface WordListRow {
   name: string;
   language: ListLanguage;
   word_length: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NicknameListRow {
+  id: string;
+  name: string;
+  prefixes: string;
+  animals: string;
   created_at: string;
   updated_at: string;
 }

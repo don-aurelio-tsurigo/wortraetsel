@@ -6,6 +6,7 @@ import { messageSegment, resolveIdentity, type Identity } from "../lib/identity"
 import { getEntryForDay, isPuzzleDay, nextPuzzleDay, parseWeekdays } from "../lib/schedule";
 import type { EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } from "../lib/types";
 import { isInDictionary, parseSettings, wordLength } from "../lib/validation";
+import { nicknameFor, nicknameSuffix, splitLines } from "../lib/nicknames";
 import { evaluateGuess, type Feedback } from "../lib/wordle";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -231,6 +232,55 @@ async function rankFor(db: D1Database, play: PlayRow) {
   return { total, percent: others > 0 ? Math.round(((row?.worse ?? 0) / others) * 100) : null };
 }
 
+const LEADERBOARD_SIZE = 10;
+
+interface LeaderRow {
+  rank: number;
+  name: string;
+  attempts: number;
+  time: number | null;
+  me: boolean;
+}
+
+/** Tages-Rangliste: Gewinner:innen nach Versuchen, dann Zeit, dann wer zuerst fertig war. */
+async function leaderboardFor(db: D1Database, puzzle: PuzzleRow, entryId: string, uid: string) {
+  const order = "attempts ASC, COALESCE(time_seconds, 1e9) ASC, finished_at ASC";
+  const [top, mine, list] = await Promise.all([
+    db.prepare(
+      `SELECT uid, attempts, time_seconds FROM plays
+       WHERE puzzle_id = ? AND entry_id = ? AND archive = 0 AND won = 1 ORDER BY ${order} LIMIT ?`,
+    ).bind(puzzle.id, entryId, LEADERBOARD_SIZE).all<{ uid: string; attempts: number; time_seconds: number | null }>(),
+    db.prepare(
+      `SELECT p.attempts, p.time_seconds,
+         (SELECT COUNT(*) FROM plays o WHERE o.puzzle_id = p.puzzle_id AND o.entry_id = p.entry_id
+            AND o.archive = 0 AND o.won = 1 AND (o.attempts < p.attempts
+              OR (o.attempts = p.attempts AND COALESCE(o.time_seconds, 1e9) < COALESCE(p.time_seconds, 1e9))
+              OR (o.attempts = p.attempts AND COALESCE(o.time_seconds, 1e9) = COALESCE(p.time_seconds, 1e9)
+                  AND o.finished_at < p.finished_at))) + 1 AS rank
+       FROM plays p WHERE p.puzzle_id = ? AND p.entry_id = ? AND p.uid = ? AND p.archive = 0 AND p.won = 1`,
+    ).bind(puzzle.id, entryId, uid).first<{ attempts: number; time_seconds: number | null; rank: number }>(),
+    puzzle.nickname_list_id
+      ? db.prepare("SELECT prefixes, animals FROM nickname_lists WHERE id = ?").bind(puzzle.nickname_list_id)
+          .first<{ prefixes: string; animals: string }>()
+      : Promise.resolve(null),
+  ]);
+  const prefixes = splitLines(list?.prefixes ?? "");
+  const animals = splitLines(list?.animals ?? "");
+  const name = (u: string) => nicknameFor(u, prefixes, animals);
+  const rows: LeaderRow[] = top.results.map((r, i) => ({
+    rank: i + 1, name: name(r.uid), attempts: r.attempts, time: r.time_seconds, me: r.uid === uid,
+  }));
+  // Gleiche Namen in derselben Liste mit einer kleinen Nummer unterscheiden
+  const counts = new Map<string, number>();
+  rows.forEach((r) => counts.set(r.name, (counts.get(r.name) ?? 0) + 1));
+  top.results.forEach((r, i) => { if (counts.get(rows[i].name)! > 1) rows[i].name += ` ${nicknameSuffix(r.uid)}`; });
+  const myName = rows.find((r) => r.me)?.name ?? name(uid);
+  return {
+    top: rows,
+    me: mine ? { rank: mine.rank, name: myName, attempts: mine.attempts, time: mine.time_seconds, me: true } : { rank: null, name: myName },
+  };
+}
+
 interface ArchiveItem {
   id: string;
   date: string;
@@ -277,10 +327,12 @@ async function buildExtras(
   pauses: PauseRow[],
 ) {
   const unlocked = extrasUnlocked(puzzle, identity, player);
-  const [stats, rank, archive] = await Promise.all([
+  const [stats, rank, archive, leaderboard] = await Promise.all([
     dailyStats(db, puzzle, identity.uid),
     play.archive === 0 && play.won === 1 ? rankFor(db, play) : Promise.resolve(null),
     archiveInfo(db, puzzle, identity, todaysEntryId, today, unlocked),
+    // Rangliste nur fürs Tagesrätsel und nur für Member; gesperrt füllt der Browser Platzhalter
+    play.archive === 0 && unlocked ? leaderboardFor(db, puzzle, play.entry_id, identity.uid) : Promise.resolve(null),
   ]);
   const next = nextPuzzleDay(today, parseWeekdays(puzzle), pauses);
   return {
@@ -288,6 +340,7 @@ async function buildExtras(
     // Gesperrt: nur die Serie ist echt, den Rest füllt der Browser mit Platzhaltern
     stats: unlocked ? stats : { streak: stats.streak },
     rank: rank ? (unlocked ? rank : { total: rank.total, percent: null, locked: true }) : null,
+    leaderboard: play.archive === 0 ? (leaderboard ?? { locked: true }) : null,
     nextPuzzleInSeconds: next ? Math.max(0, Math.round((zurichMidnightMs(next) - Date.now()) / 1000)) : null,
     archive,
   };
@@ -504,7 +557,7 @@ api.post("/:slug/guess", async (c) => {
 
 // ─── POST /api/:slug/teaser (Member-Teaser gesehen/angeklickt) ──
 
-const TEASER_KINDS = ["stats", "rank", "archive", "countdown", "cta"];
+const TEASER_KINDS = ["stats", "rank", "leaderboard", "archive", "countdown", "cta"];
 
 api.post("/:slug/teaser", async (c) => {
   const db = c.env.DB;
