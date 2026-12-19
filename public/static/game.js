@@ -386,21 +386,19 @@
     return box;
   }
 
-  function renderRank(rank, unlocked) {
-    const box = section("Dein Rang heute", unlocked ? null : "rank");
-    const p = el("p");
+  /** Satz über der Rangliste: «Du warst besser als 44 % aller Spieler:innen heute.» */
+  function rankSentence(rank, unlocked) {
+    const p = el("p", "rank-line");
     if (unlocked && rank.percent === null) {
       p.textContent = "Du bist unter den Ersten, die das heutige Rätsel gelöst haben. 🏅";
     } else if (unlocked && rank.percent === 100) {
-      p.textContent = "Du bist heute an der Spitze: niemand der " + rank.total + " Spieler:innen war besser. 🏆";
+      p.textContent = "Du bist heute an der Spitze: niemand war besser. 🏆";
     } else {
       p.append("Du warst besser als ");
-      const pct = el("span", "rank-pct" + (unlocked ? "" : " blur"), (unlocked ? rank.percent : 73) + " %");
-      p.append(pct, " der " + rank.total + " Spieler:innen heute.");
+      p.append(el("span", "rank-pct" + (unlocked ? "" : " blur"), (unlocked ? rank.percent : 73) + " %"), " aller Spieler:innen heute.");
       if (!unlocked) makeLocked(p, "rank");
     }
-    box.appendChild(p);
-    return box;
+    return p;
   }
 
   const FAKE_LEADERS = ["Limmat-Luchs", "Rösti-Rabe", "Badi-Biber", "Gotthard-Gämse", "Tram-Taube"];
@@ -422,9 +420,10 @@
     return tr;
   }
 
-  function renderLeaderboard(lb) {
+  function renderLeaderboard(lb, rank) {
     const locked = !!lb.locked;
     const box = section("Rangliste heute", locked ? "leaderboard" : null);
+    if (rank) box.appendChild(rankSentence(rank, !locked));
     const table = el("table", "leaderboard" + (locked ? " blur" : ""));
     const body = el("tbody");
     if (locked) {
@@ -610,12 +609,8 @@
     state.archiveLocked = !unlocked;
     updateArchiveBtn();
     const seen = [];
-    if (extras.rank) {
-      root.appendChild(renderRank(extras.rank, unlocked));
-      seen.push("rank");
-    }
     if (extras.leaderboard) {
-      root.appendChild(renderLeaderboard(extras.leaderboard));
+      root.appendChild(renderLeaderboard(extras.leaderboard, extras.rank));
       seen.push("leaderboard");
     }
     if (!state.archiveDate) {

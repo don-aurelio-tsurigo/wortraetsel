@@ -229,7 +229,8 @@ async function rankFor(db: D1Database, play: PlayRow) {
     .first<{ total: number; worse: number | null }>();
   const total = row?.total ?? 1;
   const others = total - 1;
-  return { total, percent: others > 0 ? Math.round(((row?.worse ?? 0) / others) * 100) : null };
+  // Die Gesamtzahl der Spieler:innen wird bewusst nicht ans Spiel geschickt
+  return { percent: others > 0 ? Math.round(((row?.worse ?? 0) / others) * 100) : null };
 }
 
 const LEADERBOARD_SIZE = 10;
@@ -339,7 +340,7 @@ async function buildExtras(
     unlocked,
     // Gesperrt: nur die Serie ist echt, den Rest füllt der Browser mit Platzhaltern
     stats: unlocked ? stats : { streak: stats.streak },
-    rank: rank ? (unlocked ? rank : { total: rank.total, percent: null, locked: true }) : null,
+    rank: rank ? (unlocked ? rank : { percent: null, locked: true }) : null,
     leaderboard: play.archive === 0 ? (leaderboard ?? { locked: true }) : null,
     nextPuzzleInSeconds: next ? Math.max(0, Math.round((zurichMidnightMs(next) - Date.now()) / 1000)) : null,
     archive,
