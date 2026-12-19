@@ -46,8 +46,13 @@ async function loadPauses(db: D1Database, puzzle: PuzzleRow) {
 }
 
 async function loadTodaysEntry(db: D1Database, puzzle: PuzzleRow, today: string, pauses: PauseRow[]) {
-  const { entry } = await getEntryForDay(db, puzzle.id, today, isPuzzleDay(today, parseWeekdays(puzzle), pauses));
+  const { entry } = await getEntryForDay(db, puzzle, today, isPuzzleDay(today, parseWeekdays(puzzle), pauses));
   return entry;
+}
+
+async function listLanguage(db: D1Database, listId: string) {
+  const row = await db.prepare("SELECT language FROM word_lists WHERE id = ?").bind(listId).first<{ language: string }>();
+  return row?.language ?? "de";
 }
 
 /** Ein früheres Wort, das schon einmal Tagesrätsel war (fürs Archiv). */
@@ -424,8 +429,10 @@ api.post("/:slug/guess", async (c) => {
   if (!new RegExp(`^[A-Z]{${len}}$`).test(guess)) {
     return c.json({ error: `Bitte genau ${len} Buchstaben eingeben.` }, 400);
   }
-  // Die Lösung gilt immer als gültig, auch wenn sie nicht in der Wortliste steht
-  const valid = guess === entry.solution || (len === 5 ? isInDictionary(guess) : true);
+  // Die Lösung gilt immer als gültig. Das Wörterbuch ist deutsch: bei Listen in anderen
+  // Sprachen wird jedes Wort mit der richtigen Länge akzeptiert.
+  const german = !puzzle.word_list_id || (await listLanguage(db, puzzle.word_list_id)) === "de";
+  const valid = guess === entry.solution || (len === 5 && german ? isInDictionary(guess) : true);
   if (!valid) return c.json({ validWord: false });
 
   const player = await upsertPlayer(db, identity);

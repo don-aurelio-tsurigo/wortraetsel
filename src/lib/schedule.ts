@@ -1,6 +1,24 @@
 import { addDays, isoWeekday } from "./dates";
 import type { EntryRow, PauseRow, PuzzleRow } from "./types";
 
+/**
+ * Noch nicht gespielte Wörter einer globalen Liste für ein Rätsel, in Listen-Reihenfolge.
+ * «Gespielt» heisst: dieses Rätsel hatte das Wort schon einmal als Tageswort.
+ */
+export async function upcomingListWords(db: D1Database, puzzleId: string, listId: string, limit = 1000) {
+  const { results } = await db
+    .prepare(
+      `SELECT i.word FROM word_list_items i
+       WHERE i.list_id = ?
+         AND NOT EXISTS (SELECT 1 FROM puzzle_entries e
+                         WHERE e.puzzle_id = ? AND e.solution = i.word AND e.played_on IS NOT NULL)
+       ORDER BY i.position LIMIT ?`,
+    )
+    .bind(listId, puzzleId, limit)
+    .all<{ word: string }>();
+  return results.map((r) => r.word);
+}
+
 export function parseWeekdays(puzzle: Pick<PuzzleRow, "weekdays">): number[] {
   try {
     const days = JSON.parse(puzzle.weekdays);
@@ -23,10 +41,11 @@ export function isPuzzleDay(date: string, weekdays: number[], pauses: PauseRow[]
  */
 export async function getEntryForDay(
   db: D1Database,
-  puzzleId: string,
+  puzzle: Pick<PuzzleRow, "id" | "word_list_id">,
   today: string,
   isPuzzleToday: boolean,
 ): Promise<{ entry: EntryRow | null; queueEmpty: boolean }> {
+  const puzzleId = puzzle.id;
   for (let attempt = 0; attempt < 3; attempt++) {
     const assigned = await db
       .prepare("SELECT * FROM puzzle_entries WHERE puzzle_id = ? AND played_on = ?")
@@ -34,7 +53,26 @@ export async function getEntryForDay(
       .first<EntryRow>();
     if (assigned) return { entry: assigned, queueEmpty: false };
 
-    if (isPuzzleToday) {
+    if (isPuzzleToday && puzzle.word_list_id) {
+      // Globale Liste: nächstes Wort, das dieses Rätsel noch nie hatte, fix auf heute setzen
+      const [word] = await upcomingListWords(db, puzzleId, puzzle.word_list_id, 1);
+      if (word) {
+        try {
+          const id = crypto.randomUUID();
+          await db
+            .prepare(
+              `INSERT INTO puzzle_entries (id, puzzle_id, solution, position, played_on)
+               VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM puzzle_entries WHERE puzzle_id = ?), ?)`,
+            )
+            .bind(id, puzzleId, word, puzzleId, today)
+            .run();
+          return { entry: { id, puzzle_id: puzzleId, solution: word, data: null, position: 0, played_on: today }, queueEmpty: false };
+        } catch {
+          // UNIQUE-Konflikt: ein paralleler Abruf war schneller -> erneut lesen
+        }
+        continue;
+      }
+    } else if (isPuzzleToday) {
       const next = await db
         .prepare(
           "SELECT * FROM puzzle_entries WHERE puzzle_id = ? AND played_on IS NULL ORDER BY position LIMIT 1",

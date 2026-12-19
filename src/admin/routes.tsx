@@ -12,13 +12,17 @@ import {
   startSession,
 } from "../lib/auth";
 import { addDays, formatDateCH, todayZurich } from "../lib/dates";
-import { isPuzzleDay, parseWeekdays, projectDates } from "../lib/schedule";
+import { isPuzzleDay, parseWeekdays, projectDates, upcomingListWords } from "../lib/schedule";
 import {
+  LIST_LANGUAGES,
   PUZZLE_TYPES,
   SEGMENTS,
   SLOTS,
   type EntryRow,
   type Env,
+  type ListLanguage,
+  type WordListItemRow,
+  type WordListRow,
   type MessageRow,
   type PauseRow,
   type PaywallMode,
@@ -145,7 +149,12 @@ function touch(db: D1Database, id: string) {
 admin.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT p.*,
-       (SELECT COUNT(*) FROM puzzle_entries e WHERE e.puzzle_id = p.id AND e.played_on IS NULL) AS queue
+       CASE WHEN p.word_list_id IS NULL
+         THEN (SELECT COUNT(*) FROM puzzle_entries e WHERE e.puzzle_id = p.id AND e.played_on IS NULL)
+         ELSE (SELECT COUNT(*) FROM word_list_items i WHERE i.list_id = p.word_list_id
+               AND NOT EXISTS (SELECT 1 FROM puzzle_entries e WHERE e.puzzle_id = p.id
+                               AND e.solution = i.word AND e.played_on IS NOT NULL))
+       END AS queue
      FROM puzzles p ORDER BY p.name`,
   ).all<PuzzleRow & { queue: number }>();
 
@@ -153,7 +162,10 @@ admin.get("/", async (c) => {
     <Layout title="Rätsel" adminEmail={c.get("adminEmail")}>
       <div class="inline" style="justify-content: space-between">
         <h1>Rätsel</h1>
-        <a class="btn" href="/admin/new">+ Neues Rätsel</a>
+        <span class="inline">
+          <a class="btn secondary" href="/admin/lists">Wortlisten</a>
+          <a class="btn" href="/admin/new">+ Neues Rätsel</a>
+        </span>
       </div>
       <p class="lead">Alle Newsletter-Rätsel. Jedes läuft unter einer eigenen Adresse.</p>
       <Flash {...flashFrom(c)} />
@@ -793,8 +805,14 @@ admin.get("/p/:id/words", async (c) => {
     c.env.DB.prepare("SELECT * FROM puzzle_entries WHERE puzzle_id = ? AND played_on IS NOT NULL ORDER BY played_on DESC LIMIT 60").bind(puzzle.id),
     c.env.DB.prepare("SELECT * FROM puzzle_pauses WHERE puzzle_id = ?").bind(puzzle.id),
   ]);
-  const upcoming = upcomingRes.results as EntryRow[];
+  const ownQueue = upcomingRes.results as EntryRow[];
   const played = playedRes.results as EntryRow[];
+  const { results: lists } = await c.env.DB.prepare("SELECT * FROM word_lists ORDER BY name").all<WordListRow>();
+  const list = lists.find((l) => l.id === puzzle.word_list_id) ?? null;
+  // Mit Liste: Warteschlange = Listenwörter, die dieses Rätsel noch nie hatte
+  const upcoming: { id: string; solution: string }[] = list
+    ? (await upcomingListWords(c.env.DB, puzzle.id, list.id)).map((w) => ({ id: w, solution: w }))
+    : ownQueue;
   const pauses = pausesRes.results as PauseRow[];
   const weekdays = parseWeekdays(puzzle);
   const todayEntry = played.find((e) => e.played_on === today);
@@ -829,7 +847,25 @@ admin.get("/p/:id/words", async (c) => {
         </div>
       </div>
 
-      <form class="card" method="post" action={base}>
+      <form class="card" method="post" action={`/admin/p/${puzzle.id}/wordsource`}>
+        <h2 style="margin-top: 0">Woher kommen die Wörter?</h2>
+        <p class="hint">
+          Eine globale Wortliste pflegst du einmal unter <a href="/admin/lists">Wortlisten</a> und kannst sie
+          mehreren Rätseln zuweisen. Jedes Rätsel nimmt das nächste Wort der Liste, das es noch nie hatte.
+        </p>
+        <div class="inline">
+          <select name="word_list_id" style="max-width: 420px">
+            <option value="" selected={!list}>Eigene Warteschlange dieses Rätsels</option>
+            {lists.map((l) => (
+              <option value={l.id} selected={l.id === list?.id}>Liste: {l.name} ({LIST_LANGUAGES[l.language]})</option>
+            ))}
+          </select>
+          <button type="submit">Speichern</button>
+          {list ? <a class="btn secondary" href={`/admin/lists/${list.id}`}>Liste bearbeiten</a> : null}
+        </div>
+      </form>
+
+      {list ? null : <form class="card" method="post" action={base}>
         <h2 style="margin-top: 0">Wörter hinzufügen</h2>
         <p class="hint">
           Mehrere auf einmal: eines pro Zeile oder mit Komma getrennt. Genau {len} Buchstaben A–Z, ohne Umlaute.
@@ -837,10 +873,11 @@ admin.get("/p/:id/words", async (c) => {
         </p>
         <textarea name="solutions" placeholder={"APFEL\nSTERN\nWOLKE"} required></textarea>
         <div class="actions"><button type="submit">Hinzufügen</button></div>
-      </form>
+      </form>}
 
       <div class="card">
-        <h2 style="margin-top: 0">Warteschlange</h2>
+        <h2 style="margin-top: 0">Warteschlange{list ? ` aus «${list.name}»` : ""}</h2>
+        {list ? <p class="hint">Reihenfolge änderst du in der <a href={`/admin/lists/${list.id}`}>Liste</a>. Wörter, die dieses Rätsel schon hatte, werden übersprungen.</p> : null}
         {upcoming.length === 0 ? <p>Leer.</p> : (
           <table>
             <thead><tr><th>#</th><th>Wort</th><th>voraussichtlich</th><th></th><th></th></tr></thead>
@@ -851,11 +888,12 @@ admin.get("/p/:id/words", async (c) => {
                   <td class="mono"><strong>{e.solution}</strong></td>
                   <td>{dates[i] ? formatDateCH(dates[i]) : "–"}</td>
                   <td>
-                    {puzzle.type === "wordle" && !isInDictionary(e.solution)
+                    {puzzle.type === "wordle" && (!list || list.language === "de") && !isInDictionary(e.solution)
                       ? <span class="badge warn" title="Nicht in der Wortliste. Das Spiel akzeptiert es trotzdem als Lösung.">nicht in Wortliste</span>
                       : null}
                   </td>
                   <td style="text-align: right; white-space: nowrap">
+                    {list ? null : <>
                     <form method="post" action={`${base}/${e.id}/move`} style="display: inline">
                       <button class="small secondary" name="dir" value="top" disabled={i === 0} title="An den Anfang">⤒</button>{" "}
                       <button class="small secondary" name="dir" value="up" disabled={i === 0} title="Nach oben">↑</button>{" "}
@@ -864,6 +902,7 @@ admin.get("/p/:id/words", async (c) => {
                     <span style="display: inline-block">
                       <ConfirmButton action={`${base}/${e.id}/delete`} label="✕" confirm={`${e.solution} entfernen?`} />
                     </span>
+                    </>}
                   </td>
                 </tr>
               ))}
@@ -964,6 +1003,332 @@ admin.post("/p/:id/words/:entryId/delete", async (c) => {
   return back(c, `/admin/p/${puzzleId}/words`, res.meta.changes
     ? { ok: "Wort entfernt." }
     : { err: "Gespielte Wörter können nicht entfernt werden." });
+});
+
+admin.post("/p/:id/wordsource", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const path = `/admin/p/${puzzle.id}/words`;
+  const listId = str((await c.req.parseBody()).word_list_id) || null;
+  if (listId) {
+    const list = await c.env.DB.prepare("SELECT * FROM word_lists WHERE id = ?").bind(listId).first<WordListRow>();
+    if (!list) return back(c, path, { err: "Liste nicht gefunden." });
+    if (puzzle.type === "wordle" && list.word_length !== wordLength(puzzle)) {
+      return back(c, path, { err: `Die Liste hat ${list.word_length}-Buchstaben-Wörter, das Rätsel braucht ${wordLength(puzzle)}.` });
+    }
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE puzzles SET word_list_id = ? WHERE id = ?").bind(listId, puzzle.id),
+    touch(c.env.DB, puzzle.id),
+  ]);
+  return back(c, path, { ok: listId ? "Rätsel nutzt jetzt die Wortliste." : "Rätsel nutzt wieder die eigene Warteschlange." });
+});
+
+// ─── Globale Wortlisten ─────────────────────────────────────────
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+async function loadList(c: Ctx) {
+  return c.env.DB.prepare("SELECT * FROM word_lists WHERE id = ?").bind(c.req.param("listId")).first<WordListRow>();
+}
+
+function touchList(db: D1Database, id: string) {
+  return db.prepare("UPDATE word_lists SET updated_at = datetime('now') WHERE id = ?").bind(id);
+}
+
+/** D1 erlaubt pro Batch begrenzt viele Statements: in Stücken schreiben. */
+async function batchChunks(db: D1Database, stmts: D1PreparedStatement[], size = 90) {
+  for (let i = 0; i < stmts.length; i += size) await db.batch(stmts.slice(i, i + size));
+}
+
+admin.get("/lists", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT l.*, (SELECT COUNT(*) FROM word_list_items i WHERE i.list_id = l.id) AS words,
+       (SELECT group_concat(p.name, ', ') FROM puzzles p WHERE p.word_list_id = l.id) AS used_by
+     FROM word_lists l ORDER BY l.name`,
+  ).all<WordListRow & { words: number; used_by: string | null }>();
+  return c.html(
+    <Layout title="Wortlisten" adminEmail={c.get("adminEmail")}>
+      <p><a href="/admin">← Alle Rätsel</a></p>
+      <h1>Wortlisten</h1>
+      <p class="lead">Globale Listen, die du einmal pflegst und beliebig vielen Rätseln zuweist (im Tab «Wörter» des Rätsels).</p>
+      <Flash {...flashFrom(c)} />
+      <div class="card">
+        {results.length === 0 ? <p>Noch keine Listen.</p> : (
+          <table>
+            <thead><tr><th>Name</th><th>Sprache</th><th>Wörter</th><th>Genutzt von</th></tr></thead>
+            <tbody>
+              {results.map((l) => (
+                <tr>
+                  <td><a href={`/admin/lists/${l.id}`}><strong>{l.name}</strong></a></td>
+                  <td>{LIST_LANGUAGES[l.language]}</td>
+                  <td>{l.words}</td>
+                  <td>{l.used_by ?? <span class="hint">–</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <form class="card" method="post" action="/admin/lists">
+        <h2 style="margin-top: 0">Neue Liste</h2>
+        <div class="row">
+          <div><label>Name <span class="hint">z.B. «Englisch 5 Buchstaben»</span></label><input type="text" name="name" required /></div>
+          <div>
+            <label>Sprache <span class="hint">Nur bei Deutsch werden Rateversuche gegen das Wörterbuch geprüft</span></label>
+            <select name="language">
+              {Object.entries(LIST_LANGUAGES).map(([id, label]) => <option value={id}>{label}</option>)}
+            </select>
+          </div>
+          <div><label>Wortlänge</label><input type="number" name="word_length" value="5" min="3" max="10" /></div>
+        </div>
+        <div class="actions"><button type="submit">Anlegen</button></div>
+      </form>
+    </Layout>,
+  );
+});
+
+admin.post("/lists", async (c) => {
+  const body = await c.req.parseBody();
+  const name = str(body.name);
+  const language = (str(body.language) || "de") as ListLanguage;
+  const len = Number(str(body.word_length) || 5);
+  if (!name) return back(c, "/admin/lists", { err: "Name fehlt." });
+  if (!LIST_LANGUAGES[language]) return back(c, "/admin/lists", { err: "Unbekannte Sprache." });
+  if (!Number.isInteger(len) || len < 3 || len > 10) return back(c, "/admin/lists", { err: "Wortlänge muss 3–10 sein." });
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO word_lists (id, name, language, word_length) VALUES (?, ?, ?, ?)")
+    .bind(id, name, language, len).run();
+  return back(c, `/admin/lists/${id}`, { ok: "Liste angelegt." });
+});
+
+admin.get("/lists/:listId", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  const [itemsRes, usedRes] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT * FROM word_list_items WHERE list_id = ? ORDER BY position").bind(list.id),
+    c.env.DB.prepare("SELECT id, name FROM puzzles WHERE word_list_id = ? ORDER BY name").bind(list.id),
+  ]);
+  const items = itemsRes.results as WordListItemRow[];
+  const usedBy = usedRes.results as { id: string; name: string }[];
+  // Welche Wörter hatte welches zugewiesene Rätsel schon?
+  const playedBy = new Map<string, string[]>();
+  for (const p of usedBy) {
+    const { results } = await c.env.DB.prepare(
+      "SELECT solution FROM puzzle_entries WHERE puzzle_id = ? AND played_on IS NOT NULL",
+    ).bind(p.id).all<{ solution: string }>();
+    for (const r of results) playedBy.set(r.solution, [...(playedBy.get(r.solution) ?? []), p.name]);
+  }
+  const base = `/admin/lists/${list.id}`;
+  return c.html(
+    <Layout title={list.name} adminEmail={c.get("adminEmail")}>
+      <p><a href="/admin/lists">← Alle Wortlisten</a></p>
+      <div class="inline"><h1>{list.name}</h1><span class="badge">{LIST_LANGUAGES[list.language]}</span><span class="badge">{list.word_length} Buchstaben</span></div>
+      <p class="lead">
+        {items.length} Wörter.{" "}
+        {usedBy.length
+          ? <>Genutzt von {usedBy.map((p, i) => <>{i ? ", " : ""}<a href={`/admin/p/${p.id}/words`}>{p.name}</a></>)}.</>
+          : "Noch keinem Rätsel zugewiesen."}
+      </p>
+      <Flash {...flashFrom(c)} />
+
+      <form class="card" method="post" action={`${base}/words`}>
+        <h2 style="margin-top: 0">Wörter hinzufügen</h2>
+        <p class="hint">Eines pro Zeile oder mit Komma getrennt. Genau {list.word_length} Buchstaben A–Z, ohne Umlaute. Doppelte werden übersprungen.</p>
+        <textarea name="words" placeholder={"APFEL\nSTERN\nWOLKE"} required></textarea>
+        <label class="check"><input type="radio" name="where" value="end" checked /> ans Ende</label>
+        <label class="check"><input type="radio" name="where" value="random" /> zufällig in die Liste einmischen</label>
+        <div class="actions"><button type="submit">Hinzufügen</button></div>
+      </form>
+
+      <div class="card">
+        <div class="inline" style="justify-content: space-between">
+          <h2 style="margin: 0">Reihenfolge</h2>
+          {items.length > 1 ? <ConfirmButton action={`${base}/shuffle`} label="Ganze Liste zufällig mischen" confirm="Die ganze Reihenfolge wird zufällig neu gemischt. Fortfahren?" class="secondary" /> : null}
+        </div>
+        <p class="hint">Oben steht das nächste Wort. Zum Verschieben an eine bestimmte Stelle: Zielnummer eintippen und Enter.</p>
+        {items.length === 0 ? <p>Leer.</p> : (
+          <table>
+            <thead><tr><th>#</th><th>Wort</th><th></th><th></th></tr></thead>
+            <tbody>
+              {items.map((e, i) => (
+                <tr>
+                  <td class="num">{i + 1}</td>
+                  <td class="mono"><strong>{e.word}</strong></td>
+                  <td>
+                    {list.language === "de" && list.word_length === 5 && !isInDictionary(e.word)
+                      ? <span class="badge warn" title="Nicht im Wörterbuch. Als Lösung funktioniert es trotzdem.">nicht in Wortliste</span>
+                      : null}{" "}
+                    {playedBy.get(e.word) ? <span class="badge" title={`Schon gespielt: ${playedBy.get(e.word)!.join(", ")}`}>gespielt</span> : null}
+                  </td>
+                  <td style="text-align: right; white-space: nowrap">
+                    <form method="post" action={`${base}/items/${e.id}/move`} style="display: inline">
+                      <input type="number" name="to" min="1" max={items.length} placeholder={String(i + 1)} style="width: 70px; padding: 3px 6px" title="An Position verschieben" />{" "}
+                      <button class="small secondary" name="dir" value="top" disabled={i === 0} title="An den Anfang">⤒</button>{" "}
+                      <button class="small secondary" name="dir" value="up" disabled={i === 0} title="Nach oben">↑</button>{" "}
+                      <button class="small secondary" name="dir" value="down" disabled={i === items.length - 1} title="Nach unten">↓</button>
+                    </form>{" "}
+                    <span style="display: inline-block">
+                      <ConfirmButton action={`${base}/items/${e.id}/delete`} label="✕" confirm={`${e.word} aus der Liste entfernen?`} />
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <form class="card" method="post" action={`${base}/settings`}>
+        <h2 style="margin-top: 0">Einstellungen</h2>
+        <div class="row">
+          <div><label>Name</label><input type="text" name="name" value={list.name} required /></div>
+          <div>
+            <label>Sprache</label>
+            <select name="language">
+              {Object.entries(LIST_LANGUAGES).map(([id, label]) => <option value={id} selected={id === list.language}>{label}</option>)}
+            </select>
+          </div>
+        </div>
+        <div class="actions"><button type="submit">Speichern</button></div>
+      </form>
+
+      <div class="card danger-zone">
+        <h2 style="margin-top: 0">Liste löschen</h2>
+        <p class="hint">Rätsel, die sie nutzen, fallen auf ihre eigene Warteschlange zurück. Bereits gespielte Wörter bleiben im Archiv.</p>
+        <ConfirmButton action={`${base}/delete`} label="Liste löschen" confirm={`«${list.name}» mit ${items.length} Wörtern endgültig löschen?`} class="danger" />
+      </div>
+    </Layout>,
+  );
+});
+
+admin.post("/lists/:listId/words", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  const path = `/admin/lists/${list.id}`;
+  const body = await c.req.parseBody();
+  const words = splitSolutions(str(body.words));
+  if (words.length === 0) return back(c, path, { err: "Keine Wörter eingegeben." });
+  const errors = words.map((w) => validateWordleSolution(w, list.word_length)).filter(Boolean);
+  if (errors.length) return back(c, path, { err: `Nichts hinzugefügt. ${errors.join(" ")}` });
+
+  const { results: existing } = await c.env.DB.prepare(
+    "SELECT id, word FROM word_list_items WHERE list_id = ? ORDER BY position",
+  ).bind(list.id).all<{ id: string; word: string }>();
+  const have = new Set(existing.map((e) => e.word));
+  const unique = [...new Set(words)];
+  const toAdd = unique.filter((w) => !have.has(w));
+  const skipped = unique.filter((w) => have.has(w));
+  if (toAdd.length === 0) return back(c, path, { err: "Alle Wörter sind schon in der Liste." });
+
+  const stmts: D1PreparedStatement[] = [];
+  if (str(body.where) === "random") {
+    // Neue Wörter an zufälligen Stellen einfügen, bestehende behalten ihre Reihenfolge
+    const order: ({ id: string } | { word: string })[] = existing.map((e) => ({ id: e.id }));
+    for (const w of shuffle(toAdd)) order.splice(Math.floor(Math.random() * (order.length + 1)), 0, { word: w });
+    order.forEach((o, i) => {
+      stmts.push("id" in o
+        ? c.env.DB.prepare("UPDATE word_list_items SET position = ? WHERE id = ?").bind(i + 1, o.id)
+        : c.env.DB.prepare("INSERT INTO word_list_items (id, list_id, word, position) VALUES (?, ?, ?, ?)")
+            .bind(crypto.randomUUID(), list.id, o.word, i + 1));
+    });
+  } else {
+    toAdd.forEach((w, i) => stmts.push(
+      c.env.DB.prepare("INSERT INTO word_list_items (id, list_id, word, position) VALUES (?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), list.id, w, existing.length + i + 1),
+    ));
+  }
+  stmts.push(touchList(c.env.DB, list.id));
+  await batchChunks(c.env.DB, stmts);
+
+  const notes: string[] = [];
+  if (skipped.length) notes.push(`Schon in der Liste, übersprungen: ${skipped.join(", ")}.`);
+  const unknown = list.language === "de" && list.word_length === 5 ? toAdd.filter((w) => !isInDictionary(w)) : [];
+  if (unknown.length) notes.push(`Nicht im Wörterbuch (funktioniert trotzdem): ${unknown.join(", ")}.`);
+  return back(c, path, { ok: `${toAdd.length} ${toAdd.length === 1 ? "Wort" : "Wörter"} hinzugefügt. ${notes.join(" ")}`.trim() });
+});
+
+admin.post("/lists/:listId/shuffle", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  const { results } = await c.env.DB.prepare("SELECT id FROM word_list_items WHERE list_id = ?").bind(list.id).all<{ id: string }>();
+  await batchChunks(c.env.DB, [
+    ...shuffle(results).map((r, i) => c.env.DB.prepare("UPDATE word_list_items SET position = ? WHERE id = ?").bind(i + 1, r.id)),
+    touchList(c.env.DB, list.id),
+  ]);
+  return back(c, `/admin/lists/${list.id}`, { ok: "Liste neu gemischt." });
+});
+
+admin.post("/lists/:listId/items/:itemId/move", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  const path = `/admin/lists/${list.id}`;
+  const body = await c.req.parseBody();
+  const dir = str(body.dir);
+  const to = Number(str(body.to));
+  const { results } = await c.env.DB.prepare("SELECT id FROM word_list_items WHERE list_id = ? ORDER BY position")
+    .bind(list.id).all<{ id: string }>();
+  const order = results.map((r) => r.id);
+  const idx = order.indexOf(c.req.param("itemId"));
+  if (idx === -1) return back(c, path, { err: "Wort nicht gefunden." });
+  const [moved] = order.splice(idx, 1);
+  let target: number;
+  // Eine eingetippte Zielnummer hat Vorrang (Enter im Feld löst sonst den ersten Knopf aus)
+  if (Number.isInteger(to) && to >= 1) target = Math.min(order.length, to - 1);
+  else if (dir === "top") target = 0;
+  else if (dir === "up") target = Math.max(0, idx - 1);
+  else if (dir === "down") target = Math.min(order.length, idx + 1);
+  else return back(c, path);
+  order.splice(target, 0, moved);
+  // Nur die Zeilen zwischen alter und neuer Stelle neu nummerieren
+  const lo = Math.min(idx, target), hi = Math.max(idx, target);
+  await batchChunks(c.env.DB, order.slice(lo, hi + 1).map((id, k) =>
+    c.env.DB.prepare("UPDATE word_list_items SET position = ? WHERE id = ?").bind(lo + k + 1, id)));
+  return back(c, path);
+});
+
+admin.post("/lists/:listId/items/:itemId/delete", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  await c.env.DB.prepare("DELETE FROM word_list_items WHERE id = ? AND list_id = ?").bind(c.req.param("itemId"), list.id).run();
+  // Positionen lückenlos halten (das Verschieben nummeriert nur Ausschnitte neu)
+  const { results } = await c.env.DB.prepare("SELECT id FROM word_list_items WHERE list_id = ? ORDER BY position")
+    .bind(list.id).all<{ id: string }>();
+  await batchChunks(c.env.DB, [
+    ...results.map((r, i) => c.env.DB.prepare("UPDATE word_list_items SET position = ? WHERE id = ?").bind(i + 1, r.id)),
+    touchList(c.env.DB, list.id),
+  ]);
+  return back(c, `/admin/lists/${list.id}`, { ok: "Wort entfernt." });
+});
+
+admin.post("/lists/:listId/settings", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  const body = await c.req.parseBody();
+  const name = str(body.name);
+  const language = str(body.language) as ListLanguage;
+  if (!name || !LIST_LANGUAGES[language]) return back(c, `/admin/lists/${list.id}`, { err: "Name oder Sprache ungültig." });
+  await c.env.DB.prepare("UPDATE word_lists SET name = ?, language = ?, updated_at = datetime('now') WHERE id = ?")
+    .bind(name, language, list.id).run();
+  return back(c, `/admin/lists/${list.id}`, { ok: "Gespeichert." });
+});
+
+admin.post("/lists/:listId/delete", async (c) => {
+  const list = await loadList(c);
+  if (!list) return c.notFound();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE puzzles SET word_list_id = NULL WHERE word_list_id = ?").bind(list.id),
+    c.env.DB.prepare("DELETE FROM word_list_items WHERE list_id = ?").bind(list.id),
+    c.env.DB.prepare("DELETE FROM word_lists WHERE id = ?").bind(list.id),
+  ]);
+  return back(c, "/admin/lists", { ok: `«${list.name}» gelöscht.` });
 });
 
 // ─── Tab: Statistik ─────────────────────────────────────────────

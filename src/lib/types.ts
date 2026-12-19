@@ -34,6 +34,7 @@ export interface PuzzleRow {
   header_html: string | null;
   impressum_url: string | null;
   newsletter_platform: "mailchimp" | "beehiiv";
+  word_list_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +58,25 @@ export interface MessageRow {
   button_url: string | null;
   active: number;
   sort_order: number;
+}
+
+export type ListLanguage = "de" | "en" | "other";
+export const LIST_LANGUAGES: Record<ListLanguage, string> = { de: "Deutsch", en: "Englisch", other: "Andere" };
+
+export interface WordListRow {
+  id: string;
+  name: string;
+  language: ListLanguage;
+  word_length: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WordListItemRow {
+  id: string;
+  list_id: string;
+  word: string;
+  position: number;
 }
 
 export interface EntryRow {
