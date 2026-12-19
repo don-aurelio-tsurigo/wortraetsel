@@ -356,8 +356,11 @@
     }).catch(() => {});
   }
 
+  const LOCK_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="2.5" y="6.5" width="11" height="8.5" rx="2.6" fill="currentColor"/><circle cx="8" cy="10.2" r="1.3" fill="var(--lock-hole, #ffd84d)"/><rect x="7.35" y="10.6" width="1.3" height="2.4" rx=".6" fill="var(--lock-hole, #ffd84d)"/></svg>';
+
   function lockPill(kind) {
-    const pill = el("span", "lock-pill", "🔒 Für Member");
+    const pill = el("span", "lock-pill");
+    pill.innerHTML = LOCK_SVG + "<span>Für Member</span>";
     pill.addEventListener("click", () => teaserClick(kind));
     return pill;
   }
@@ -520,7 +523,7 @@
     tile.append(
       el("small", null, WEEKDAYS[(d.getUTCDay() + 6) % 7].slice(0, 2)),
       el("b", null, d.getUTCDate() + "." + (d.getUTCMonth() + 1) + "."),
-      el("span", "st", !playable ? "🔒" : item.status === "won" ? "✓" : item.status === "lost" ? "✗" : item.status === "started" ? "…" : "▶"),
+      !playable ? Object.assign(el("span", "st lock-st"), { innerHTML: LOCK_SVG }) : el("span", "st", item.status === "won" ? "✓" : item.status === "lost" ? "✗" : item.status === "started" ? "…" : "▶"),
     );
     tile.addEventListener("click", () => {
       if (playable) playArchive(item.id);

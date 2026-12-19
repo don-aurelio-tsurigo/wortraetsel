@@ -42,7 +42,8 @@ html, body {
 /* Schloss-Badge am Archiv-Knopf für Nicht-Member */
 .lock-badge {
   display: none; position: absolute; right: -5px; bottom: -5px; width: 17px; height: 17px; border-radius: 50%;
-  background: var(--ink); color: #fff; border: 2px solid #fff; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #ffe27a, #ffc43d); color: #3a2600; border: 2px solid #fff; align-items: center; justify-content: center;
+  box-shadow: 0 1px 0 #d99a1f;
 }
 #archiveBtn.locked .lock-badge { display: flex; }
 
@@ -198,7 +199,19 @@ footer a:hover { color: var(--ink); }
 .extra { border-top: 1px solid #ece9df; padding: 14px 0 0; margin-top: 14px; }
 .extra h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
 .extra p { font-size: 13.5px; line-height: 1.45; margin: 0; }
-.lock-pill { font-size: 11px; text-transform: none; letter-spacing: 0; background: var(--ink); color: #fff; border-radius: 999px; padding: 2px 8px; cursor: pointer; }
+/* «Für Member»-Label: gelb, mit gezeichnetem Schloss */
+.lock-pill {
+  --lock-hole: #ffd84d;
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: middle;
+  font-size: 11px; font-weight: 800; text-transform: none; letter-spacing: .01em; line-height: 1;
+  color: #3a2600; background: linear-gradient(135deg, #ffe27a, #ffc43d);
+  border-radius: 999px; padding: 4px 9px 4px 7px; cursor: pointer;
+  box-shadow: 0 2px 0 #d99a1f, 0 3px 8px rgba(217, 154, 31, .25);
+  transition: transform .15s ease;
+}
+.lock-pill svg { flex: none; }
+.lock-pill:hover { transform: scale(1.05); }
+.lock-st { display: inline-flex; color: #c98a10; --lock-hole: #fff; }
 .blur { filter: blur(6px); user-select: none; pointer-events: none; }
 .locked { position: relative; cursor: pointer; }
 .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }

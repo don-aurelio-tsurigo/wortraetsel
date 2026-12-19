@@ -11,7 +11,7 @@ import {
   requireAdmin,
   startSession,
 } from "../lib/auth";
-import { addDays, formatDateCH, todayZurich } from "../lib/dates";
+import { addDays, formatDateCH, isoWeek, isoWeekday, todayZurich, WEEKDAYS_LONG } from "../lib/dates";
 import { isPuzzleDay, parseWeekdays, projectDates, savePuzzleOrder, upcomingListWords } from "../lib/schedule";
 import {
   LIST_LANGUAGES,
@@ -183,7 +183,7 @@ admin.get("/", async (c) => {
             <tbody>
               {results.map((p) => (
                 <tr>
-                  <td><a href={`/admin/p/${p.id}/general`}><strong>{p.name}</strong></a></td>
+                  <td><a href={`/admin/p/${p.id}/words`}><strong>{p.name}</strong></a></td>
                   <td>/{p.slug}</td>
                   <td>{PUZZLE_TYPES[p.type]?.label ?? p.type}</td>
                   <td><span class={p.active ? "badge on" : "badge"}>{p.active ? "aktiv" : "inaktiv"}</span></td>
@@ -249,7 +249,7 @@ admin.post("/new", async (c) => {
   return back(c, `/admin/p/${id}/general`, { ok: "Rätsel angelegt. Es ist noch inaktiv." });
 });
 
-admin.get("/p/:id", (c) => c.redirect(`/admin/p/${c.req.param("id")}/general`));
+admin.get("/p/:id", (c) => c.redirect(`/admin/p/${c.req.param("id")}/words`));
 
 // ─── Tab: Allgemein ─────────────────────────────────────────────
 
@@ -866,24 +866,6 @@ admin.get("/p/:id/words", async (c) => {
         </div>
       </div>
 
-      <form class="card" method="post" action={`/admin/p/${puzzle.id}/wordsource`}>
-        <h2 style="margin-top: 0">Woher kommen die Wörter?</h2>
-        <p class="hint">
-          Eine globale Wortliste pflegst du einmal unter <a href="/admin/lists">Wortlisten</a> und kannst sie
-          mehreren Rätseln zuweisen. Jedes Rätsel nimmt das nächste Wort der Liste, das es noch nie hatte.
-        </p>
-        <div class="inline">
-          <select name="word_list_id" style="max-width: 420px">
-            <option value="" selected={!list}>Eigene Warteschlange dieses Rätsels</option>
-            {lists.map((l) => (
-              <option value={l.id} selected={l.id === list?.id}>Liste: {l.name} ({LIST_LANGUAGES[l.language]})</option>
-            ))}
-          </select>
-          <button type="submit">Speichern</button>
-          {list ? <a class="btn secondary" href={`/admin/lists/${list.id}`}>Liste bearbeiten</a> : null}
-        </div>
-      </form>
-
       {list ? null : <form class="card" method="post" action={base}>
         <h2 style="margin-top: 0">Wörter hinzufügen</h2>
         <p class="hint">
@@ -909,14 +891,22 @@ admin.get("/p/:id/words", async (c) => {
         </> : null}
         {upcoming.length === 0 ? <p>Leer.</p> : (
           <table class="sortable">
-            <thead><tr><th></th><th>#</th><th>Wort</th><th>voraussichtlich</th><th></th><th></th></tr></thead>
+            <thead><tr><th></th><th>#</th><th>Wort</th><th>Tag</th><th>Datum</th><th></th><th></th></tr></thead>
             <tbody>
-              {upcoming.map((e, i) => (
-                <tr data-pos={i + 1}>
+              {upcoming.map((e, i) => {
+                const d = dates[i];
+                const wd = d ? isoWeekday(d) : 0;
+                const newWeek = !!d && i > 0 && !!dates[i - 1] && isoWeek(dates[i - 1]) !== isoWeek(d);
+                return (
+                <tr data-pos={i + 1} class={newWeek ? `week-start wd${wd}` : `wd${wd}`}>
                   <td class="grip" title="Ziehen zum Verschieben">⠿</td>
                   <td class="num">{i + 1}</td>
                   <td class="mono"><strong>{e.solution}</strong></td>
-                  <td>{dates[i] ? formatDateCH(dates[i]) : "–"}</td>
+                  <td class="wday">{d ? <span class="wd-pill">{WEEKDAYS_LONG[wd - 1]}</span> : "–"}</td>
+                  <td class="wdate">
+                    {d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ""}
+                    {d && (i === 0 || newWeek) ? <span class="kw">KW {isoWeek(d)}</span> : null}
+                  </td>
                   <td>
                     {puzzle.type === "wordle" && (!list || list.language === "de") && !isInDictionary(e.solution)
                       ? <span class="badge warn" title="Nicht in der Wortliste. Das Spiel akzeptiert es trotzdem als Lösung.">nicht in Wortliste</span>
@@ -944,7 +934,8 @@ admin.get("/p/:id/words", async (c) => {
                     </>}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -963,6 +954,24 @@ admin.get("/p/:id/words", async (c) => {
           </table>
         )}
       </div>
+
+      <form class="card" method="post" action={`/admin/p/${puzzle.id}/wordsource`}>
+        <h2 style="margin-top: 0">⚙ Woher kommen die Wörter?</h2>
+        <p class="hint">
+          Eine globale Wortliste pflegst du einmal unter <a href="/admin/lists">Wortlisten</a> und kannst sie
+          mehreren Rätseln zuweisen. Jedes Rätsel nimmt das nächste Wort der Liste, das es noch nie hatte.
+        </p>
+        <div class="inline">
+          <select name="word_list_id" style="max-width: 420px">
+            <option value="" selected={!list}>Eigene Warteschlange dieses Rätsels</option>
+            {lists.map((l) => (
+              <option value={l.id} selected={l.id === list?.id}>Liste: {l.name} ({LIST_LANGUAGES[l.language]})</option>
+            ))}
+          </select>
+          <button type="submit">Speichern</button>
+          {list ? <a class="btn secondary" href={`/admin/lists/${list.id}`}>Liste bearbeiten</a> : null}
+        </div>
+      </form>
     </Layout>,
   );
 });
@@ -1448,7 +1457,7 @@ admin.get("/nicknames", async (c) => {
       <h1>Nickname-Listen</h1>
       <p class="lead">
         Für die Rangliste bekommt jede Person automatisch einen Namen aus Begriff + Tier, z.B. «Limmat-Luchs».
-        Der Name ist fix aus der ID berechnet und bleibt immer gleich. Welche Liste gilt, stellst du pro Rätsel im Tab «Allgemein» ein.
+        Der Name ist fix aus der ID berechnet und bleibt immer gleich. Welche Liste gilt, stellst du pro Rätsel im Tab «Allgemeine Einstellungen» ein.
       </p>
       <Flash {...flashFrom(c)} />
       <div class="card">

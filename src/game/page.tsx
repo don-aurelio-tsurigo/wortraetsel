@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "19";
+const ASSET_VERSION = "21";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -58,7 +58,7 @@ export const GamePage: FC<{ puzzle: PuzzleRow }> = ({ puzzle }) => {
                 <rect x="2" y="16.5" width="5.5" height="5.5" rx="1.2" opacity=".35" /><rect x="9.25" y="16.5" width="5.5" height="5.5" rx="1.2" opacity=".35" /><rect x="16.5" y="16.5" width="5.5" height="5.5" rx="1.2" opacity=".35" />
               </svg>
               <span class="lock-badge" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1zm2 0h6V7a3 3 0 0 0-6 0v3z" /></svg>
+                <svg viewBox="0 0 16 16" width="10" height="10"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /><rect x="2.5" y="6.5" width="11" height="8.5" rx="2.6" fill="currentColor" /></svg>
               </span>
             </button>
             <div id="board"></div>

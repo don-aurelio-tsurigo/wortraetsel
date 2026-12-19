@@ -21,6 +21,16 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+/** ISO-Kalenderwoche eines Datums (YYYY-MM-DD). */
+export function isoWeek(date: string): number {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
+}
+
 export function formatDateCH(date: string): string {
   const [y, m, d] = date.split("-");
   const wd = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][isoWeekday(date) - 1];

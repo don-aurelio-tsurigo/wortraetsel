@@ -24,6 +24,9 @@ p.lead { color: var(--muted); margin: 0 0 20px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 16px 0 20px; flex-wrap: wrap; }
 .tabs a { padding: 8px 14px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a.active { color: var(--ink); border-color: var(--ink); font-weight: 600; }
+.tabs .tabs-sep { flex: 1; }
+.tabs a.setting { font-size: 14px; }
+.tabs a.setting::before { content: "⚙ "; opacity: .6; }
 .subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
 .subtabs a { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); text-decoration: none; color: var(--ink); background: var(--surface); font-size: 14px; }
 .subtabs a.active { background: var(--ink); color: #fff; border-color: var(--ink); }
@@ -77,6 +80,18 @@ details > summary { cursor: pointer; color: var(--accent); font-weight: 600; mar
 .ie-status { font-size: 12px; color: var(--muted); min-height: 1em; }
 .ie-status.ok { color: var(--ok); }
 .ie-status.err { color: var(--err); }
+/* Wochentage in der Warteschlange */
+tr.week-start td { border-top: 2px solid var(--ink); }
+td.wday { white-space: nowrap; }
+.wd-pill { display: inline-block; min-width: 86px; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; text-align: center; }
+tr.wd1 .wd-pill { background: #e3eefc; color: #1d4f91; }
+tr.wd2 .wd-pill { background: #e5f5e8; color: #1f6b34; }
+tr.wd3 .wd-pill { background: #fff1d6; color: #8a5a00; }
+tr.wd4 .wd-pill { background: #f6e3f3; color: #84306f; }
+tr.wd5 .wd-pill { background: #fde4e1; color: #9b2c1f; }
+tr.wd6 .wd-pill, tr.wd7 .wd-pill { background: #eee; color: #555; }
+td.wdate { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.wdate .kw { margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--ink); background: var(--line); border-radius: 4px; padding: 1px 5px; }
 td.grip { width: 22px; cursor: grab; color: #b3ae9f; font-size: 18px; user-select: none; touch-action: none; }
 tr.dragging { opacity: .45; background: #f0eee6; }
 table.sortable.busy { opacity: .6; pointer-events: none; }
@@ -188,12 +203,15 @@ export const Flash: FC<{ ok?: string; err?: string }> = ({ ok, err }) => (
 export type PuzzleTab = "general" | "access" | "texts" | "words" | "stats";
 
 export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle, tab }) => {
-  const tabs: [PuzzleTab, string][] = [
-    ["general", "Allgemein"],
-    ["access", "Zugang"],
-    ["texts", "Texte & CTAs"],
+  // Vorne das Tagesgeschäft, hinten (rechts, dezenter) die Einstellungen, die sich selten ändern.
+  const daily: [PuzzleTab, string][] = [
     ["words", "Wörter"],
     ["stats", "Statistik"],
+    ["texts", "Texte & CTAs"],
+  ];
+  const settings: [PuzzleTab, string][] = [
+    ["access", "Zugang"],
+    ["general", "Allgemeine Einstellungen"],
   ];
   return (
     <>
@@ -205,8 +223,12 @@ export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle
         <a href={`/${puzzle.slug}`} target="_blank" rel="noopener">/{puzzle.slug}</a>
       </p>
       <nav class="tabs">
-        {tabs.map(([id, label]) => (
+        {daily.map(([id, label]) => (
           <a href={`/admin/p/${puzzle.id}/${id}`} class={id === tab ? "active" : ""}>{label}</a>
+        ))}
+        <span class="tabs-sep" aria-hidden="true"></span>
+        {settings.map(([id, label]) => (
+          <a href={`/admin/p/${puzzle.id}/${id}`} class={id === tab ? "active setting" : "setting"}>{label}</a>
         ))}
       </nav>
     </>
