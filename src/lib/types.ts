@@ -107,7 +107,7 @@ export const SEGMENTS: { id: Segment; label: string; hint: string }[] = [
   { id: "all", label: "Für alle", hint: "Wird allen Gruppen gezeigt, zusätzlich zu den gruppenspezifischen Texten." },
   { id: "member", label: "Member", hint: "Keine Paywall und kein Trial-Hinweis." },
   { id: "nonmember", label: "Nicht-Member", hint: "Trial, danach Paywall mit Wochenrätsel." },
-  { id: "former", label: "Ehemalige", hint: "Gleiche Regeln wie Nicht-Member, eigene Rückhol-Texte." },
+  { id: "former", label: "Ehemalige", hint: "Gleiche Regeln wie Nicht-Member, eigene Rückhol-Texte. Wo hier für einen Platz nichts steht, sehen Ehemalige die Nicht-Member-Texte." },
 ];
 
 export const SLOTS: { id: Slot; label: string; hint: string; button: boolean; title: boolean; memberOnlyHidden?: boolean }[] = [

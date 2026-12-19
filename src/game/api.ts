@@ -115,16 +115,21 @@ async function trialRemaining(db: D1Database, puzzle: PuzzleRow, uid: string) {
  * Platz (z.B. «Sprüche bei Sieg») an dem Tag einen solchen Text, ersetzt er die Zufallsauswahl.
  */
 async function messagesFor(db: D1Database, puzzle: PuzzleRow, segment: "member" | "nonmember" | "former", day: string) {
+  // Ehemalige bekommen ihre eigenen Rückhol-Texte; wo es für einen Platz keine gibt, die Nicht-Member-Texte.
+  const segments = segment === "former" ? ["all", "nonmember", "former"] : ["all", segment];
   const { results: all } = await db
     .prepare(
       `SELECT * FROM puzzle_messages
-       WHERE puzzle_id = ? AND active = 1 AND segment IN ('all', ?) AND (show_on IS NULL OR show_on = ?)
+       WHERE puzzle_id = ? AND active = 1 AND segment IN (${segments.map(() => "?").join(", ")})
+         AND (show_on IS NULL OR show_on = ?)
        ORDER BY sort_order, created_at`,
     )
-    .bind(puzzle.id, segment, day)
+    .bind(puzzle.id, ...segments, day)
     .all<MessageRow>();
   const datedSlots = new Set(all.filter((m) => m.show_on).map((m) => m.slot));
-  const results = all.filter((m) => !datedSlots.has(m.slot) || m.show_on);
+  const candidates = all.filter((m) => !datedSlots.has(m.slot) || m.show_on);
+  const formerSlots = new Set(candidates.filter((m) => m.segment === "former").map((m) => m.slot));
+  const results = candidates.filter((m) => !(m.segment === "nonmember" && formerSlots.has(m.slot)));
   const defaultUrl =
     segment === "nonmember" ? puzzle.membership_url
     : segment === "former" ? puzzle.winback_url ?? puzzle.membership_url

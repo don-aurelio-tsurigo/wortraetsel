@@ -79,7 +79,7 @@ details > summary { cursor: pointer; color: var(--accent); font-weight: 600; mar
 .inline-edit .ie-row input { font-size: 13px; }
 .inline-edit .ie-date { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .inline-edit .ie-date label { margin: 0; font-size: 13px; }
-.inline-edit .ie-date input { width: auto; font-size: 13px; padding: 3px 6px; }
+.inline-edit .ie-date input, .inline-edit .ie-date select { width: auto; font-size: 13px; padding: 3px 6px; }
 h3.msg-group { font-size: 14px; margin: 14px 0 6px; }
 .ie-status { font-size: 12px; color: var(--muted); min-height: 1em; }
 .ie-status.ok { color: var(--ok); }
@@ -97,6 +97,13 @@ tr.wd6 .wd-pill, tr.wd7 .wd-pill { background: #eee; color: #555; }
 td.wdate { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.wdate .kw { margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--ink); background: var(--line); border-radius: 4px; padding: 1px 5px; }
 td.camp { white-space: nowrap; font-size: 13px; }
+tr.camp-row > td { background: #fffaf0; padding: 12px 16px 16px; border-top: none; }
+.camp-form.camp-inline .row { gap: 12px; }
+.camp-groups { align-items: start; }
+fieldset.camp-group { border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px 14px; margin: 0; background: #fff; }
+fieldset.camp-group legend { font-weight: 700; padding: 0 6px; }
+.camp-form.camp-inline textarea { min-height: 0; }
+.camp-form .actions { align-items: center; }
 a.camp-add { color: var(--muted); text-decoration: none; opacity: .55; }
 tr:hover a.camp-add, a.camp-add:focus { opacity: 1; text-decoration: underline; }
 a.camp-on { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #fff1d6; color: #6b4600; text-decoration: none; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
@@ -107,6 +114,41 @@ table.sortable.busy { opacity: .6; pointer-events: none; }
 `;
 
 const SORT_JS = `
+// Kampagne eines Tages in der Wörterliste aufklappen und ohne Neuladen speichern.
+(function () {
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("a.camp-toggle"); if (!a) return;
+    var tr = a.closest("tr"); if (!tr) return; // ausserhalb einer Tabelle: normale Seite öffnen
+    e.preventDefault();
+    var open = tr.nextElementSibling && tr.nextElementSibling.classList.contains("camp-row") ? tr.nextElementSibling : null;
+    if (open) { open.remove(); return; }
+    var row = document.createElement("tr"); row.className = "camp-row";
+    var td = document.createElement("td"); td.colSpan = tr.children.length; td.textContent = "Lädt …";
+    row.appendChild(td); tr.after(row);
+    fetch(a.href + "&partial=1").then(function (r) { return r.text(); }).then(function (html) {
+      td.innerHTML = html;
+      var f = td.querySelector("form"), status = f.querySelector(".ie-status");
+      f.querySelector(".camp-close").addEventListener("click", function () { row.remove(); });
+      var first = f.querySelector("textarea"); if (first) first.focus();
+      f.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        status.className = "ie-status"; status.textContent = "Speichert …";
+        fetch(f.action, { method: "POST", headers: { "X-Inline": "1" }, body: new URLSearchParams(new FormData(f)) })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (!j.ok) throw new Error(j.error || "Fehler");
+            status.className = "ie-status ok"; status.textContent = "Gespeichert ✓";
+            if (j.active) {
+              a.className = "camp-on camp-toggle";
+              a.textContent = "📣 " + (j.buttonText ? "«" + j.buttonText + "»" : j.text.slice(0, 28) + (j.text.length > 28 ? "…" : ""));
+            } else { a.className = "camp-add camp-toggle"; a.textContent = "＋ CTA"; }
+          })
+          .catch(function (err) { status.className = "ie-status err"; status.textContent = "Nicht gespeichert: " + err.message; });
+      });
+    });
+  });
+})();
+
 // Texte direkt im Feld bearbeiten: beim Verlassen eines geänderten Felds speichern, ohne Neuladen.
 (function () {
   document.querySelectorAll("form.inline-edit").forEach(function (f) {
@@ -130,7 +172,7 @@ const SORT_JS = `
     f.addEventListener("change", function (e) {
       save();
       // Datum geändert: Seite neu laden, damit der Text in die richtige Gruppe rutscht
-      if (e.target.name === "show_on") setTimeout(function () { location.reload(); }, 700);
+      if (e.target.name === "show_on" || e.target.name === "segment") setTimeout(function () { location.reload(); }, 700);
     });
     f.addEventListener("submit", function (e) { e.preventDefault(); save(); });
     f.addEventListener("keydown", function (e) {
@@ -148,12 +190,13 @@ const SORT_JS = `
     tb.addEventListener("pointerdown", function (e) {
       var g = e.target.closest("td.grip"); if (!g) return;
       row = g.parentElement; row.classList.add("dragging");
+      tb.querySelectorAll("tr.camp-row").forEach(function (x) { x.remove(); });
       g.setPointerCapture(e.pointerId); e.preventDefault();
     });
     tb.addEventListener("pointermove", function (e) {
       if (!row) return;
       var over = document.elementFromPoint(e.clientX, e.clientY);
-      var tr = over && over.closest("tr");
+      var tr = over && over.closest("tr[data-pos]");
       if (tr && tr !== row && tr.parentElement === tb) {
         var r = tr.getBoundingClientRect();
         tb.insertBefore(row, e.clientY > r.top + r.height / 2 ? tr.nextSibling : tr);
@@ -163,7 +206,7 @@ const SORT_JS = `
     function end() {
       if (!row) return;
       var r = row; row = null; r.classList.remove("dragging");
-      var pos = Array.prototype.indexOf.call(tb.children, r) + 1;
+      var pos = Array.prototype.indexOf.call(tb.querySelectorAll("tr[data-pos]"), r) + 1;
       if (pos === +r.dataset.pos) return;
       var f = r.querySelector("form.move"), to = f && f.querySelector("[name=to]");
       if (!to) return location.reload();

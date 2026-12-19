@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import type { FC } from "hono/jsx";
 import {
   authMode,
   checkPassword,
@@ -670,7 +671,6 @@ admin.get("/p/:id/texts", async (c) => {
               const row = (m: MessageRow) => (
               <div class={m.active && !(m.show_on && m.show_on < today) ? "msg" : "msg inactive"}>
                 <form class="body inline-edit" method="post" action={`${base}/${m.id}`}>
-                  <input type="hidden" name="segment" value={m.segment} />
                   {slot.title ? <input type="text" name="title" value={m.title ?? ""} placeholder="Titel (optional)" class="ie-title" /> : null}
                   {slot.id === "win_title"
                     ? <input type="text" name="text" value={m.text} required />
@@ -682,7 +682,13 @@ admin.get("/p/:id/texts", async (c) => {
                     </div>
                   ) : null}
                   <div class="ie-date">
-                    <label>Nur am</label>
+                    <label>Zeigen für</label>
+                    <select name="segment" class={m.segment === "all" ? "" : "seg-set"}>
+                      {SEGMENTS.filter((x) => !(x.id === "member" && slot.memberOnlyHidden)).map((x) => (
+                        <option value={x.id} selected={x.id === m.segment}>{x.label}</option>
+                      ))}
+                    </select>
+                    <label style="margin-left: 10px">Nur am</label>
                     <input type="date" name="show_on" value={m.show_on ?? ""} />
                     {m.show_on ? <span class={m.show_on === today ? "badge on" : m.show_on < today ? "badge" : "badge warn"}>
                       {m.show_on === today ? "heute" : m.show_on < today ? "vorbei" : formatDateCH(m.show_on)}
@@ -694,7 +700,6 @@ admin.get("/p/:id/texts", async (c) => {
                   <form method="post" action={`${base}/${m.id}/toggle`}>
                     <button class="small secondary" type="submit" title={m.active ? "Deaktivieren" : "Aktivieren"}>{m.active ? "Aktiv" : "Inaktiv"}</button>
                   </form>
-                  <a class="btn secondary" style="padding: 3px 9px; font-size: 13px" href={`${base}/${m.id}`} title="In andere Gruppe verschieben">Gruppe</a>
                   <ConfirmButton action={`${base}/${m.id}/delete`} label="✕" confirm="Text löschen?" />
                 </div>
               </div>
@@ -873,10 +878,10 @@ admin.get("/p/:id/words", async (c) => {
   const dayUrl = (date: string, word: string) => `/admin/p/${puzzle.id}/day/${date}?word=${encodeURIComponent(word)}`;
   const CampaignLink = ({ date, word }: { date: string; word: string }) => {
     const msgs = campaigns.get(date);
-    if (!msgs?.length) return <a class="camp-add" href={dayUrl(date, word)}>＋ CTA</a>;
+    if (!msgs?.length) return <a class="camp-add camp-toggle" href={dayUrl(date, word)}>＋ CTA</a>;
     const first = msgs.find((m) => m.slot === "win") ?? msgs[0];
     return (
-      <a class="camp-on" href={dayUrl(date, word)} title={msgs.map((m) => m.text).join("\n")}>
+      <a class="camp-on camp-toggle" href={dayUrl(date, word)} title={msgs.map((m) => m.text).join("\n")}>
         📣 {first.button_text ? `«${first.button_text}»` : first.text.slice(0, 28) + (first.text.length > 28 ? "…" : "")}
         {msgs.length > 1 ? ` +${msgs.length - 1}` : ""}
       </a>
@@ -1029,6 +1034,63 @@ const CAMPAIGN_SLOTS = [
   { slot: "lose", label: "Spruch bei Niederlage" },
 ] as const;
 
+const CAMPAIGN_GROUPS = [
+  { segment: "member", label: "Member", hint: "z.B. Link zum Artikel", urlHint: "leer = kein Button" },
+  { segment: "nonmember", label: "Nicht-Member", hint: "auch Ehemalige, wenn für sie nichts Eigenes da ist", urlHint: "leer = Mitgliedschafts-Link aus «Zugang»" },
+] as const;
+
+const CampaignForm: FC<{ puzzleId: string; date: string; word: string; msgs: MessageRow[]; inline?: boolean }> = ({ puzzleId, date, word, msgs, inline }) => {
+  const get = (segment: string, slot: string) => msgs.find((m) => m.slot === slot && m.segment === segment);
+  const others = msgs.filter((m) => !(CAMPAIGN_GROUPS.some((g) => g.segment === m.segment) && (m.slot === "win" || m.slot === "lose")));
+  return (
+    <form class={inline ? "camp-form camp-inline" : "card camp-form"} method="post" action={`/admin/p/${puzzleId}/day/${date}?word=${encodeURIComponent(word)}`}>
+      {inline ? null : (
+        <h2 style="margin-top: 0">
+          Kampagne {WEEKDAYS_LONG[isoWeekday(date) - 1]}, {formatDateCH(date).slice(3)}
+          {word ? <> · <span class="mono">{word}</span></> : null}
+        </h2>
+      )}
+      <p class="hint" style="margin-top: 0">
+        Ersetzt an diesem Tag die zufälligen Sprüche, getrennt für Member und Nicht-Member. Leere Felder = für diese Gruppe
+        wie immer zufällig. Die Kampagne hängt am Datum, nicht am Wort.
+      </p>
+      <div class="row camp-groups">
+        {CAMPAIGN_GROUPS.map((g) => {
+          const btn = get(g.segment, "win") ?? get(g.segment, "lose");
+          return (
+            <fieldset class="camp-group">
+              <legend>{g.label} <span class="hint">{g.hint}</span></legend>
+              {CAMPAIGN_SLOTS.map(({ slot, label }) => (
+                <>
+                  <label>{label}</label>
+                  <textarea name={`${g.segment}_${slot}`} rows={2}>{get(g.segment, slot)?.text ?? ""}</textarea>
+                </>
+              ))}
+              <label>Button-Text</label>
+              <input type="text" name={`${g.segment}_button_text`} value={btn?.button_text ?? ""} placeholder={g.segment === "member" ? "z.B. Zum Artikel" : "z.B. Member werden"} />
+              <label>Button-Link <span class="hint">{g.urlHint}</span></label>
+              <input type="url" name={`${g.segment}_button_url`} value={btn?.button_url ?? ""} placeholder="https://…" />
+            </fieldset>
+          );
+        })}
+      </div>
+      {others.length ? (
+        <p class="hint">
+          Dazu {others.length} weitere{others.length === 1 ? "r" : ""} Text{others.length === 1 ? "" : "e"} an diesem Tag
+          (bearbeitbar unter <a href={`/admin/p/${puzzleId}/texts`}>Texte & CTAs</a>).
+        </p>
+      ) : null}
+      <div class="actions">
+        <button type="submit">Speichern</button>
+        {inline
+          ? <button type="button" class="secondary camp-close">Schliessen</button>
+          : <a class="btn secondary" href={`/admin/p/${puzzleId}/words`}>Abbrechen</a>}
+        <span class="ie-status" aria-live="polite"></span>
+      </div>
+    </form>
+  );
+};
+
 admin.get("/p/:id/day/:date", async (c) => {
   const puzzle = await loadPuzzle(c);
   const date = c.req.param("date");
@@ -1037,61 +1099,14 @@ admin.get("/p/:id/day/:date", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT * FROM puzzle_messages WHERE puzzle_id = ? AND show_on = ? ORDER BY slot, segment",
   ).bind(puzzle.id, date).all<MessageRow>();
-  const main = (slot: string) => results.find((m) => m.slot === slot && m.segment === "all");
-  const others = results.filter((m) => !(m.segment === "all" && (m.slot === "win" || m.slot === "lose")));
-  const btn = main("win") ?? main("lose");
-  const past = date < todayZurich();
+  // Nur das Formular, zum Aufklappen in der Wörterliste
+  if (c.req.query("partial")) return c.html(<CampaignForm puzzleId={puzzle.id} date={date} word={word} msgs={results} inline />);
   return c.html(
     <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
       <PuzzleHeader puzzle={puzzle} tab="words" />
       <Flash {...flashFrom(c)} />
       <p><a href={`/admin/p/${puzzle.id}/words`}>← zurück zu den Wörtern</a></p>
-      <form class="card" method="post" action={`/admin/p/${puzzle.id}/day/${date}?word=${encodeURIComponent(word)}`}>
-        <h2 style="margin-top: 0">
-          Kampagne {WEEKDAYS_LONG[isoWeekday(date) - 1]}, {formatDateCH(date).slice(3)}
-          {word ? <> · <span class="mono">{word}</span></> : null}
-        </h2>
-        <p class="hint">
-          Gilt für alle Gruppen an diesem Tag und ersetzt dann die zufälligen Sprüche. Leer lassen = an diesem Tag
-          wie immer zufällig. Die Kampagne hängt am Datum: Verschiebst du das Wort, bleibt sie beim Tag.
-          {past ? " Dieser Tag ist vorbei." : ""}
-        </p>
-        {CAMPAIGN_SLOTS.map(({ slot, label }) => (
-          <>
-            <label>{label} <span class="hint">optional</span></label>
-            <textarea name={slot} rows={2}>{main(slot)?.text ?? ""}</textarea>
-          </>
-        ))}
-        <div class="row">
-          <div>
-            <label>Button-Text <span class="hint">optional</span></label>
-            <input type="text" name="button_text" value={btn?.button_text ?? ""} placeholder="z.B. Zum Artikel" />
-          </div>
-          <div>
-            <label>Button-Link <span class="hint">leer = Standard-Link aus «Zugang»</span></label>
-            <input type="url" name="button_url" value={btn?.button_url ?? ""} placeholder="https://…" />
-          </div>
-        </div>
-        <div class="actions">
-          <button type="submit">Speichern</button>
-          <a class="btn secondary" href={`/admin/p/${puzzle.id}/words`}>Abbrechen</a>
-        </div>
-      </form>
-      {others.length ? (
-        <div class="card">
-          <h2 style="margin-top: 0">Weitere Texte an diesem Tag</h2>
-          <p class="hint">Für einzelne Gruppen oder andere Plätze, bearbeitbar unter «Texte & CTAs».</p>
-          {others.map((m) => (
-            <div class="msg">
-              <div class="body">
-                <strong>{SLOTS.find((x) => x.id === m.slot)?.label} · {SEGMENTS.find((x) => x.id === m.segment)?.label}</strong><br />
-                {m.text}
-              </div>
-              <a class="btn secondary" style="padding: 3px 9px; font-size: 13px" href={`/admin/p/${puzzle.id}/texts?segment=${m.segment}#${m.slot}`}>Öffnen</a>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <CampaignForm puzzleId={puzzle.id} date={date} word={word} msgs={results} />
     </Layout>,
   );
 });
@@ -1101,36 +1116,51 @@ admin.post("/p/:id/day/:date", async (c) => {
   const date = c.req.param("date");
   if (!puzzle || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.notFound();
   const word = c.req.query("word") ?? "";
+  const inline = !!c.req.header("X-Inline");
   const self = `/admin/p/${puzzle.id}/day/${date}?word=${encodeURIComponent(word)}`;
+  const fail = (err: string) => (inline ? c.json({ ok: false, error: err }, 400) : back(c, self, { err }));
   const body = await c.req.parseBody();
-  const buttonText = str(body.button_text) || null;
-  const url = normalizeUrl(body.button_url);
-  if (url.error) return back(c, self, { err: url.error });
 
   const { results } = await c.env.DB.prepare(
-    "SELECT * FROM puzzle_messages WHERE puzzle_id = ? AND show_on = ? AND segment = 'all' AND slot IN ('win', 'lose')",
+    "SELECT * FROM puzzle_messages WHERE puzzle_id = ? AND show_on = ? AND segment IN ('member', 'nonmember') AND slot IN ('win', 'lose')",
   ).bind(puzzle.id, date).all<MessageRow>();
   const stmts: D1PreparedStatement[] = [];
-  for (const { slot } of CAMPAIGN_SLOTS) {
-    const text = str(body[slot]);
-    const existing = results.filter((m) => m.slot === slot);
-    // Pro Tag und Platz genau ein Kampagnen-Text (für «Für alle»)
-    for (const extra of existing.slice(1)) stmts.push(c.env.DB.prepare("DELETE FROM puzzle_messages WHERE id = ?").bind(extra.id));
-    if (!text) {
-      if (existing[0]) stmts.push(c.env.DB.prepare("DELETE FROM puzzle_messages WHERE id = ?").bind(existing[0].id));
-    } else if (existing[0]) {
-      stmts.push(c.env.DB.prepare(
-        "UPDATE puzzle_messages SET text = ?, button_text = ?, button_url = ?, active = 1, updated_at = datetime('now') WHERE id = ?",
-      ).bind(text, buttonText, url.url, existing[0].id));
-    } else {
-      stmts.push(c.env.DB.prepare(
-        `INSERT INTO puzzle_messages (id, puzzle_id, segment, slot, text, button_text, button_url, show_on, sort_order)
-         VALUES (?, ?, 'all', ?, ?, ?, ?, ?, 0)`,
-      ).bind(crypto.randomUUID(), puzzle.id, slot, text, buttonText, url.url, date));
+  const saved: { text: string; buttonText: string | null }[] = [];
+  for (const g of CAMPAIGN_GROUPS) {
+    const buttonText = str(body[`${g.segment}_button_text`]) || null;
+    const url = normalizeUrl(body[`${g.segment}_button_url`]);
+    if (url.error) return fail(`${g.label}: ${url.error}`);
+    for (const { slot } of CAMPAIGN_SLOTS) {
+      const text = str(body[`${g.segment}_${slot}`]);
+      const existing = results.filter((m) => m.slot === slot && m.segment === g.segment);
+      // Pro Tag, Gruppe und Platz genau ein Kampagnen-Text
+      for (const extra of existing.slice(1)) stmts.push(c.env.DB.prepare("DELETE FROM puzzle_messages WHERE id = ?").bind(extra.id));
+      if (!text) {
+        if (existing[0]) stmts.push(c.env.DB.prepare("DELETE FROM puzzle_messages WHERE id = ?").bind(existing[0].id));
+        continue;
+      }
+      saved.push({ text, buttonText });
+      if (existing[0]) {
+        stmts.push(c.env.DB.prepare(
+          "UPDATE puzzle_messages SET text = ?, button_text = ?, button_url = ?, active = 1, updated_at = datetime('now') WHERE id = ?",
+        ).bind(text, buttonText, url.url, existing[0].id));
+      } else {
+        stmts.push(c.env.DB.prepare(
+          `INSERT INTO puzzle_messages (id, puzzle_id, segment, slot, text, button_text, button_url, show_on, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        ).bind(crypto.randomUUID(), puzzle.id, g.segment, slot, text, buttonText, url.url, date));
+      }
     }
   }
   stmts.push(touch(c.env.DB, puzzle.id));
   await c.env.DB.batch(stmts);
+  if (inline) {
+    const { results: left } = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM puzzle_messages WHERE puzzle_id = ? AND show_on = ?",
+    ).bind(puzzle.id, date).all<{ n: number }>();
+    const first = saved.find((x) => x.buttonText) ?? saved[0];
+    return c.json({ ok: true, active: (left[0]?.n ?? 0) > 0, buttonText: first?.buttonText ?? null, text: first?.text ?? "Kampagne" });
+  }
   return back(c, `/admin/p/${puzzle.id}/words`, { ok: `Kampagne für ${formatDateCH(date)} gespeichert.` });
 });
 
