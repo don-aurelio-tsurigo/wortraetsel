@@ -282,7 +282,6 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
   display: block; padding: 12px 18px; background: var(--accent); color: #fff; font-weight: 700; text-decoration: none;
   border-radius: 999px; margin-bottom: 14px;
 }
-.grace-msg { font-size: 12.5px !important; color: var(--muted) !important; margin: 10px 0 0 !important; min-height: 1em; }
 
 /* Vorschau inaktiver Rätsel (nur aus dem Backend) */
 #previewBar { background: #fff1d6; color: #6b4600; text-align: center; font-size: 13px; font-weight: 600; padding: 8px 12px; border-bottom: 1px solid #f0d9a8; }

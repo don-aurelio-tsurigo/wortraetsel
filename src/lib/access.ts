@@ -21,8 +21,6 @@ export interface PlayerRow {
   converted_at: string | null;
 }
 
-export const GRACE_HOURS = 48;
-export const GRACE_COOLDOWN_DAYS = 30;
 
 export function weekStart(date: string): string {
   return addDays(date, 1 - isoWeekday(date));

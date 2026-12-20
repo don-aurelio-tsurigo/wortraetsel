@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { actionForDay } from "../lib/actions";
 import { checkPreviewToken } from "../lib/auth";
 import { issueVoucher, voucherUrl } from "../lib/vouchers";
-import { GRACE_COOLDOWN_DAYS, GRACE_HOURS, type AccessInfo, type PlayerRow } from "../lib/access";
+import { type AccessInfo, type PlayerRow } from "../lib/access";
 import { todayZurich, zurichMidnightMs } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
 import { getEntryForDay, isPuzzleDay, nextPuzzleDay, parseWeekdays } from "../lib/schedule";
@@ -443,8 +443,6 @@ api.get("/:slug/state", async (c) => {
   }
 
   const play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
-  const graceUsed = player.grace_used_at
-    && Date.now() - new Date(player.grace_used_at).getTime() < GRACE_COOLDOWN_DAYS * 86400_000;
   const base = { trialRemaining: null, nextFree: null, graceUntil: null };
 
   let access: AccessInfo;
@@ -474,7 +472,6 @@ api.get("/:slug/state", async (c) => {
     archiveDate,
     play: publicPlay(play, entry),
     access,
-    graceAvailable: !graceUsed,
     extras: finished ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
     messages,
     ctaUrl,
@@ -622,32 +619,4 @@ api.post("/:slug/teaser", async (c) => {
       .bind(puzzle.id, identity.uid, today, identity.segment, kind, action),
   ));
   return c.json({ ok: true });
-});
-
-// ─── POST /api/:slug/grace («Ich bin schon Member») ─────────────
-
-api.post("/:slug/grace", async (c) => {
-  const db = c.env.DB;
-  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
-  const identity = body ? resolveIdentity(body.id, body.anon) : null;
-  if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
-  const puzzle = await loadPuzzle(c, c.req.param("slug"));
-  if (!puzzle) return c.json({ ok: false, error: "Dieses Rätsel gibt es nicht." }, 404);
-
-  const player = await upsertPlayer(db, identity);
-  if (player.grace_used_at) {
-    const since = Date.now() - new Date(player.grace_used_at).getTime();
-    if (since < GRACE_COOLDOWN_DAYS * 86400_000) {
-      return c.json({
-        ok: false,
-        error: "Du hast die vorläufige Freischaltung schon genutzt. Sobald dein Member-Status bei uns angekommen ist (meist innert eines Tages), kannst du wieder unbegrenzt spielen.",
-      });
-    }
-  }
-  const until = new Date(Date.now() + GRACE_HOURS * 3600_000).toISOString();
-  await db
-    .prepare("UPDATE players SET grace_until = ?, grace_used_at = ? WHERE uid = ?")
-    .bind(until, new Date().toISOString(), identity.uid)
-    .run();
-  return c.json({ ok: true, graceUntil: until });
 });

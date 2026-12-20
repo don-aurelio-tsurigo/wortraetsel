@@ -554,36 +554,7 @@
       a.addEventListener("click", () => track(["cta"], "click"));
       box.appendChild(a);
     }
-    if (cfg.graceAvailable) {
-      const grace = el("button", "link-btn", "Ich bin schon Member");
-      grace.type = "button";
-      grace.addEventListener("click", () => activateGrace(grace, box));
-      box.appendChild(grace);
-    }
     return box;
-  }
-
-  async function activateGrace(button, box) {
-    button.disabled = true;
-    try {
-      const res = await apiFetch(API + "/grace", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(identity),
-      });
-      const data = await res.json();
-      if (data.ok) {
-        $("resultModal").classList.add("hidden");
-        $("archiveModal").classList.add("hidden");
-        await load(state.archiveDate ? state.wordId : null);
-        setMessage("Für 48 Stunden freigeschaltet. Viel Spass!", "");
-        return;
-      }
-      box.appendChild(el("p", "grace-msg", data.error || "Das hat nicht geklappt."));
-    } catch (e) {
-      box.appendChild(el("p", "grace-msg", "Verbindung fehlgeschlagen."));
-    }
-    button.disabled = false;
   }
 
   function renderExtras(extras, hideCta) {
