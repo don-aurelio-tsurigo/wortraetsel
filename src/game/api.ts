@@ -145,8 +145,8 @@ async function messagesFor(
   day: string,
   actionId: string | null,
 ) {
-  // Ehemalige bekommen ihre eigenen Rückhol-Texte; wo es für einen Platz keine gibt, die Nicht-Member-Texte.
-  const segments = segment === "former" ? ["all", "nonmember", "former"] : ["all", segment];
+  // Ehemalige sehen dieselben Texte wie Nicht-Member
+  const segments = ["all", segment === "former" ? "nonmember" : segment];
   const { results: all } = await db
     .prepare(
       `SELECT * FROM puzzle_messages
@@ -165,12 +165,8 @@ async function messagesFor(
     : actionSlots.has(m.slot) ? !!m.action_id
     : true,
   );
-  const formerSlots = new Set(candidates.filter((m) => m.segment === "former").map((m) => m.slot));
-  const results = candidates.filter((m) => !(m.segment === "nonmember" && formerSlots.has(m.slot)));
-  const defaultUrl =
-    segment === "nonmember" ? puzzle.membership_url
-    : segment === "former" ? puzzle.winback_url ?? puzzle.membership_url
-    : null;
+  const results = candidates;
+  const defaultUrl = segment === "member" ? null : puzzle.membership_url;
   const out: Record<Slot, { title: string | null; text: string; buttonText: string | null; buttonUrl: string | null; fromAction?: boolean }[]> = {
     win_title: [], win: [], lose: [], trial_hint: [], paywall: [],
   };
