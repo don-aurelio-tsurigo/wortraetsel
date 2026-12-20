@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "40";
+const ASSET_VERSION = "41";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (

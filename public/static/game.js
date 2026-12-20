@@ -529,23 +529,6 @@
     return archive.unlocked || item.status !== "new" || (archive.freeRemaining || 0) > 0;
   }
 
-  function archiveTile(archive, item) {
-    const playable = archivePlayable(archive, item);
-    const tile = el("button", "arch-tile " + (playable ? item.status : "lockedtile"));
-    tile.type = "button";
-    const d = new Date(item.date + "T12:00:00Z");
-    tile.append(
-      el("small", null, WEEKDAYS[(d.getUTCDay() + 6) % 7].slice(0, 2)),
-      el("b", null, d.getUTCDate() + "." + (d.getUTCMonth() + 1) + "."),
-      !playable ? Object.assign(el("span", "st lock-st"), { innerHTML: LOCK_SVG }) : el("span", "st", item.status === "won" ? "✓" : item.status === "lost" ? "✗" : item.status === "started" ? "…" : "▶"),
-    );
-    tile.addEventListener("click", () => {
-      if (playable) playArchive(item.id);
-      else teaserClick("archive");
-    });
-    return tile;
-  }
-
   // Zeile in der Archiv-Liste im Ergebnis: «Fr 13.11.  ······  Spielen →»
   function archiveRow(archive, item) {
     const playable = archivePlayable(archive, item);
@@ -659,12 +642,30 @@
       $("archiveSubtitle").textContent = "Noch keine früheren Rätsel. Schau morgen wieder vorbei!";
       return;
     }
-    $("archiveSubtitle").textContent = archive.count + " frühere Rätsel. " + archiveLead(archive).replace("Keine Lust zu warten? ", "");
+    const done = archive.items.filter((i) => i.status === "won" || i.status === "lost").length;
+    let sub = archive.count === 1 ? "1 früheres Rätsel" : archive.count + " frühere Rätsel";
+    if (done) sub += ", " + done + " davon gespielt";
+    sub += ".";
+    if (!archive.unlocked) sub += " " + archiveLead(archive).replace("Keine Lust zu warten? ", "");
+    $("archiveSubtitle").textContent = sub;
     if (!archive.unlocked) {
       $("archiveCta").appendChild(memberCta(archive.count));
       track(["archive", "cta"], "view");
     }
-    archive.items.forEach((item) => $("archiveGrid").appendChild(archiveTile(archive, item)));
+    // Ruhige Liste wie im Ergebnis, nach Monat gruppiert
+    let month = null;
+    let list = null;
+    archive.items.forEach((item) => {
+      const d = new Date(item.date + "T12:00:00Z");
+      const m = MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear();
+      if (m !== month) {
+        month = m;
+        $("archiveGrid").appendChild(el("h3", "arch-month", m));
+        list = el("div", "archive-list");
+        $("archiveGrid").appendChild(list);
+      }
+      list.appendChild(archiveRow(archive, item));
+    });
   }
 
   function playArchive(entryId) {

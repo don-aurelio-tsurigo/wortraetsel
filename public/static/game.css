@@ -264,7 +264,10 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 
 /* ---- Archiv-Dialog ---- */
 .modal.archive { max-width: 400px; }
-.archive-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 16px; }
+.archive-grid { margin: 6px 0 16px; text-align: left; max-height: min(60vh, 520px); overflow-y: auto; }
+.arch-month { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 16px 0 0; }
+.arch-month:first-child { margin-top: 8px; }
+.archive-grid .archive-list { margin: 6px 0 0; }
 #archiveCta .cta-box { margin-top: 0; }
 
 /* ---- Paywall ---- */
