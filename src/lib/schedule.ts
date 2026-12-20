@@ -1,5 +1,6 @@
 import { addDays, isoWeekday } from "./dates";
 import type { EntryRow, PauseRow, PuzzleRow } from "./types";
+import { dailySudokus } from "./sudoku";
 
 /**
  * Noch nicht gespielte Wörter einer globalen Liste für ein Rätsel.
@@ -56,7 +57,7 @@ export function isPuzzleDay(date: string, weekdays: number[], pauses: PauseRow[]
  */
 export async function getEntryForDay(
   db: D1Database,
-  puzzle: Pick<PuzzleRow, "id" | "word_list_id">,
+  puzzle: Pick<PuzzleRow, "id" | "word_list_id" | "type">,
   today: string,
   isPuzzleToday: boolean,
 ): Promise<{ entry: EntryRow | null; queueEmpty: boolean }> {
@@ -68,7 +69,24 @@ export async function getEntryForDay(
       .first<EntryRow>();
     if (assigned) return { entry: assigned, queueEmpty: false };
 
-    if (isPuzzleToday && puzzle.word_list_id) {
+    if (isPuzzleToday && puzzle.type === "sudoku") {
+      // Sudoku: die vier Rätsel des Tages werden erzeugt und fix auf heute gesetzt
+      const id = crypto.randomUUID();
+      const data = JSON.stringify(dailySudokus(puzzleId, today));
+      try {
+        await db
+          .prepare(
+            `INSERT INTO puzzle_entries (id, puzzle_id, solution, data, position, played_on)
+             VALUES (?, ?, 'SUDOKU', ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM puzzle_entries WHERE puzzle_id = ?), ?)`,
+          )
+          .bind(id, puzzleId, data, puzzleId, today)
+          .run();
+        return { entry: { id, puzzle_id: puzzleId, solution: "SUDOKU", data, position: 0, played_on: today }, queueEmpty: false };
+      } catch {
+        // UNIQUE-Konflikt: ein paralleler Abruf war schneller -> erneut lesen
+      }
+      continue;
+    } else if (isPuzzleToday && puzzle.word_list_id) {
       // Globale Liste: nächstes Wort, das dieses Rätsel noch nie hatte, fix auf heute setzen
       const [word] = await upcomingListWords(db, puzzleId, puzzle.word_list_id, 1);
       if (word) {

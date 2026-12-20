@@ -8,6 +8,9 @@
   const API = "/api/" + encodeURIComponent(SLUG);
   // Vorschau eines inaktiven Rätsels aus dem Backend: Token bei jeder Anfrage mitschicken
   const PREVIEW = app.dataset.preview || null;
+  // Spieltyp Sudoku: Spielfeld und Eingabe übernimmt sudoku-game.js, der Rest (Ergebnis, Extras, Archiv) bleibt gleich
+  const IS_SUDOKU = app.dataset.type === "sudoku" && !!window.SudokuGame;
+  if (IS_SUDOKU) app.classList.add("sudoku");
   function apiFetch(url, opts) {
     if (!PREVIEW) return fetch(url, opts);
     opts = Object.assign({}, opts);
@@ -219,7 +222,18 @@
   }
 
   // ---- Ergebnis ----
+  function sudokuLabel() {
+    const sd = state.sudoku;
+    const levels = cfg.puzzle.sudokuRules ? cfg.puzzle.sudokuRules.levels : {};
+    return sd ? "Sudoku " + (levels[sd.level] || "") : "Sudoku";
+  }
+
   function buildShareGrid() {
+    if (IS_SUDOKU) {
+      const sd = state.sudoku || { mistakes: 0, hints: 0 };
+      const max = cfg.puzzle.sudokuRules.maxMistakes;
+      return "🧩 " + sudokuLabel() + "\n❌ " + sd.mistakes + "/" + max + " · 💡 " + sd.hints;
+    }
     const emoji = { correct: "🟩", present: "🟧", absent: "⬜" };
     return state.board.map((row) => row.feedback.map((f) => emoji[f]).join(" ")).join("\n");
   }
@@ -243,10 +257,14 @@
     } else {
       $("resultTitle").textContent = "Leider verloren 😔";
       $("resultSubtitle").innerHTML = "";
+      if (IS_SUDOKU) {
+        $("resultSubtitle").textContent = cfg.puzzle.sudokuRules.maxMistakes + " Fehler. Die Lösung siehst du jetzt auf dem Spielfeld.";
+      } else {
       $("resultSubtitle").append("Das Wort war ");
       const strong = document.createElement("strong");
       strong.textContent = state.solution || "?";
       $("resultSubtitle").append(strong);
+      }
     }
 
     // Läuft eine Aktion mit Gutschein, hat sie Vorrang: keine Calls to Action ausser denen der Aktion selbst
@@ -271,7 +289,7 @@
 
     const grid = buildShareGrid();
     $("shareGrid").textContent = won ? grid : "";
-    $("shareGrid").style.fontSize = Math.max(14, 22 - (state.board.length - 1) * 1.4) + "px";
+    $("shareGrid").style.fontSize = IS_SUDOKU ? "18px" : Math.max(14, 22 - (state.board.length - 1) * 1.4) + "px";
     $("shareRow").classList.toggle("hidden", !won);
     const shareText =
       cfg.puzzle.name + (state.archiveDate ? " (" + shortDate(state.archiveDate) + ")" : "") +
@@ -409,7 +427,7 @@
     tr.append(
       el("td", "lb-rank", r.rank ? r.rank + "." : "–"),
       el("td", "lb-name", r.name + (r.me ? " (du)" : "")),
-      el("td", "lb-att", r.attempts ? r.attempts + "/" + state.maxAttempts : ""),
+      el("td", "lb-att", IS_SUDOKU ? (r.attempts !== undefined && r.attempts !== null ? r.attempts + " Fehler" : "") : r.attempts ? r.attempts + "/" + state.maxAttempts : ""),
       el("td", "lb-time", fmtTime(r.time)),
     );
     return tr;
@@ -417,12 +435,12 @@
 
   function renderLeaderboard(lb, rank) {
     const locked = !!lb.locked;
-    const box = section("Rangliste heute", locked ? "leaderboard" : null);
+    const box = section("Rangliste heute" + (IS_SUDOKU && state.sudoku ? " · " + sudokuLabel().replace("Sudoku ", "") : ""), locked ? "leaderboard" : null);
     if (rank) box.appendChild(rankSentence(rank, !locked));
     const table = el("table", "leaderboard" + (locked ? " blur" : ""));
     const body = el("tbody");
     if (locked) {
-      FAKE_LEADERS.forEach((name, i) => body.appendChild(leaderRow({ rank: i + 1, name: name, attempts: i < 2 ? 3 : 4, time: 41 + i * 17 })));
+      FAKE_LEADERS.forEach((name, i) => body.appendChild(leaderRow({ rank: i + 1, name: name, attempts: IS_SUDOKU ? (i < 2 ? 0 : 1) : i < 2 ? 3 : 4, time: IS_SUDOKU ? 240 + i * 37 : 41 + i * 17 })));
       table.appendChild(body);
       box.appendChild(makeLocked(table, "leaderboard"));
       return box;
@@ -460,13 +478,17 @@
     box.appendChild(grid);
 
     const dist = el("div", "dist" + (unlocked ? "" : " blur"));
-    const maxCount = Math.max(1, ...s.distribution);
-    const lastAttempts = state.won && !state.archiveDate ? state.board.length : null;
-    s.distribution.slice(0, state.maxAttempts).forEach((n, i) => {
-      const row = el("div", "dist-row");
+    const maxCount = Math.max(1, ...(IS_SUDOKU && !unlocked ? [12] : s.distribution));
+    const lastAttempts = !state.won || state.archiveDate ? null
+      : IS_SUDOKU ? (state.sudoku ? window.SudokuGame.levels.indexOf(state.sudoku.level) + 1 : null)
+      : state.board.length;
+    const labels = IS_SUDOKU ? window.SudokuGame.levels.map((l) => cfg.puzzle.sudokuRules.levels[l]) : null;
+    const distValues = IS_SUDOKU && !unlocked ? [5, 12, 7, 2] : s.distribution;
+    distValues.slice(0, labels ? labels.length : state.maxAttempts).forEach((n, i) => {
+      const row = el("div", "dist-row" + (labels ? " named" : ""));
       const bar = el("div", "dist-bar" + (lastAttempts === i + 1 ? " best" : ""), String(n));
       bar.style.width = Math.max(8, Math.round((n / maxCount) * 100)) + "%";
-      row.append(el("span", null, String(i + 1)), bar);
+      row.append(el("span", null, labels ? labels[i] : String(i + 1)), bar);
       dist.appendChild(row);
     });
     box.appendChild(dist);
@@ -686,9 +708,10 @@
     document.querySelectorAll('[data-help="attempts"]').forEach((el) => { el.textContent = String(state.maxAttempts); });
     document.querySelectorAll('[data-help="length"]').forEach((el) => { el.textContent = String(state.wordLength); });
     const when = cfg && cfg.puzzle ? describeWeekdays(cfg.puzzle.weekdays) : null;
+    const thing = IS_SUDOKU ? "Sudoku" : "Wort";
     $("helpSchedule").textContent = when
-      ? "Ein neues Wort gibt es " + when + " – für alle dasselbe. Ein angefangenes Rätsel kannst du später weiterspielen."
-      : "Jeden Rätseltag gibt es ein neues Wort – für alle dasselbe.";
+      ? "Ein neues " + thing + " gibt es " + when + " – für alle dasselbe. Ein angefangenes Rätsel kannst du später weiterspielen."
+      : "Jeden Rätseltag gibt es ein neues " + thing + " – für alle dasselbe.";
     $("helpModal").classList.remove("hidden");
     $("helpModal").querySelector(".modal").scrollTop = 0;
     storeSet(HELP_SEEN_KEY, "1");
@@ -739,6 +762,10 @@
     }
     if (helpOpen()) {
       if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); hideHelp(); }
+      return;
+    }
+    if (IS_SUDOKU) {
+      if ($("resultModal").classList.contains("hidden")) window.SudokuGame.key(e);
       return;
     }
     if (e.key === "Enter") handleKey("ENTER");
@@ -917,6 +944,55 @@
     }
   }
 
+  // ---- Sudoku: Verbindung zu sudoku-game.js ----
+  function sudokuCtx() {
+    return {
+      board: boardEl,
+      pad: keyboardEl,
+      rules: cfg.puzzle.sudokuRules,
+      storeGet: storeGet,
+      storeSet: storeSet,
+      setMessage: setMessage,
+      startTimer: startTimer,
+      elapsedSeconds: elapsedSeconds,
+      reload: () => load(state.archiveDate ? state.wordId : null),
+      onArchiveLocked: openArchive,
+      onStart: () => {},
+      post: async (body) => {
+        let res, data;
+        try {
+          res = await apiFetch(API + "/sudoku", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(Object.assign({
+              id: identity.id, anon: identity.anon, wordId: state.wordId, archive: !!state.archiveDate,
+            }, body)),
+          });
+          data = await res.json();
+        } catch (e) {
+          throw new Error("Verbindung zum Server fehlgeschlagen.");
+        }
+        if (res.status === 402 && data.archiveLocked) return data;
+        if (!res.ok) {
+          const err = new Error(data.error || "Fehler bei der Anfrage.");
+          err.data = data;
+          throw err;
+        }
+        return data;
+      },
+      onFinish: (res) => {
+        state.finished = true;
+        state.won = !!res.won;
+        state.timeSeconds = res.timeSeconds;
+        state.sudoku = window.SudokuGame.summary();
+        if (!state.archiveDate) state.todayDone = true;
+        cfg.voucher = res.voucher || null;
+        updateArchiveBtn();
+        showResult(res.extras);
+      },
+    };
+  }
+
   // ---- Laden ----
   async function load(entryId) {
     let data;
@@ -948,13 +1024,32 @@
     updateArchiveBtn();
 
     if (!data.available) {
-      renderBoard();
-      renderKeyboard();
+      if (IS_SUDOKU) { boardEl.innerHTML = ""; keyboardEl.innerHTML = ""; } else { renderBoard(); renderKeyboard(); }
       setMessage("Aktuell ist kein Rätsel verfügbar. Schau morgen wieder vorbei!", "error", true);
       return;
     }
 
     state.wordId = data.wordId;
+    if (IS_SUDOKU) {
+      state.sudoku = data.play && data.play.sudoku ? data.play.sudoku : null;
+      if (data.play) {
+        state.finished = data.play.finished;
+        state.won = data.play.won;
+        state.timeSeconds = data.play.timeSeconds;
+        if (state.finished && !state.archiveDate) state.todayDone = true;
+      }
+      updateArchiveBtn();
+      if (!data.play && data.access && data.access.kind === "blocked" && state.archiveDate) {
+        boardEl.innerHTML = "";
+        keyboardEl.innerHTML = "";
+        openArchive();
+        return;
+      }
+      window.SudokuGame.mount(data, sudokuCtx());
+      if (state.finished) showResult(data.extras);
+      else if (!data.play && !storeGet(HELP_SEEN_KEY)) showHelp();
+      return;
+    }
     if (data.play) {
       state.board = data.play.guesses;
       state.board.forEach((row) => updateKeyStates(row.letters, row.feedback));
@@ -977,7 +1072,9 @@
     }
   }
 
-  renderBoard();
-  renderKeyboard();
+  if (!IS_SUDOKU) {
+    renderBoard();
+    renderKeyboard();
+  }
   load();
 })();

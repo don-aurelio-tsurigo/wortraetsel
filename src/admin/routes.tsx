@@ -48,6 +48,8 @@ import {
   wordLength,
 } from "../lib/validation";
 import { ConfirmButton, Flash, Layout, PuzzleHeader } from "./ui";
+import { HelpContent } from "./help";
+import { SUDOKU_LEVEL_LABELS, SUDOKU_LEVELS } from "../lib/sudoku";
 import { nicknameFor, splitLines } from "../lib/nicknames";
 
 type AppEnv = { Bindings: Env; Variables: { adminEmail: string } };
@@ -165,6 +167,7 @@ admin.get("/", async (c) => {
         <span class="inline">
           <a class="btn secondary" href="/admin/lists">Wortlisten</a>
           <a class="btn secondary" href="/admin/nicknames">Nicknames</a>
+          <a class="btn secondary" href="/admin/help">Hilfe</a>
           <a class="btn" href="/admin/new">+ Neues Rätsel</a>
         </span>
       </div>
@@ -205,6 +208,16 @@ function paywallLabel(mode: PaywallMode) {
 }
 
 // ─── Neues Rätsel ───────────────────────────────────────────────
+
+// ─── Hilfe ──────────────────────────────────────────────────────
+
+admin.get("/help", (c) =>
+  c.html(
+    <Layout title="Hilfe" adminEmail={c.get("adminEmail")}>
+      <HelpContent />
+    </Layout>,
+  ),
+);
 
 admin.get("/new", (c) =>
   c.html(
@@ -872,6 +885,74 @@ admin.get("/p/:id/words", async (c) => {
     );
   };
   const todayWord = todayEntry?.solution ?? (isPuzzleToday ? upcoming[0]?.solution : null);
+
+  if (puzzle.type === "sudoku") {
+    // Sudoku: keine Wörter, die Rätsel entstehen jeden Rätseltag automatisch
+    const nextDays = [
+      ...(todayEntry || isPuzzleToday ? [today] : []),
+      ...projectDates(14, today, true, weekdays, pauses),
+    ].slice(0, 14);
+    const { results: playStats } = await c.env.DB.prepare(
+      `SELECT entry_id, variant, COUNT(*) AS n, SUM(CASE WHEN won = 1 THEN 1 ELSE 0 END) AS w
+       FROM plays WHERE puzzle_id = ? AND archive = 0 GROUP BY entry_id, variant`,
+    ).bind(puzzle.id).all<{ entry_id: string; variant: string | null; n: number; w: number }>();
+    const byEntry = new Map<string, Map<string, { n: number; w: number }>>();
+    for (const r of playStats) {
+      const m = byEntry.get(r.entry_id) ?? new Map();
+      m.set(r.variant ?? "", { n: r.n, w: r.w });
+      byEntry.set(r.entry_id, m);
+    }
+    return c.html(
+      <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
+        <PuzzleHeader puzzle={puzzle} tab="words" />
+        <Flash {...flashFrom(c)} />
+        <div class="card">
+          <h2>Sudoku des Tages</h2>
+          <p>
+            An jedem Rätseltag entstehen automatisch vier neue Sudokus (Leicht, Mittel, Schwer, Experte), für alle dieselben.
+            Jede Person wählt eine Stufe pro Tag. Nach 3 Fehlern ist das Rätsel verloren, jeder der 3 Tipps kostet 30 Sekunden.
+            Die Rangliste gibt es pro Stufe, schnellste Zeit zuerst.
+          </p>
+          <p class="hint" style="margin: 0">Wörter braucht es keine. Wochentage und Pausen stellst du in den Allgemeinen Einstellungen ein.</p>
+        </div>
+        <div class="card">
+          <h2>Nächste Rätseltage</h2>
+          {nextDays.length ? (
+            <table>
+              <thead><tr><th>Datum</th><th>Kampagne</th></tr></thead>
+              <tbody>
+                {nextDays.map((d) => (
+                  <tr><td>{formatDateCH(d)}{d === today ? " (heute)" : ""}</td>
+                    <td class="camp"><ActionOn date={d} /><CampaignLink date={d} word="Sudoku" /></td></tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p>Keine Rätseltage geplant. Wähle Wochentage in den Allgemeinen Einstellungen.</p>}
+        </div>
+        <div class="card">
+          <h2>Gespielt</h2>
+          {played.length ? (
+            <table>
+              <thead><tr><th>Datum</th>{SUDOKU_LEVELS.map((l) => <th>{SUDOKU_LEVEL_LABELS[l]}</th>)}<th>Kampagne</th></tr></thead>
+              <tbody>
+                {played.map((e) => {
+                  const m = byEntry.get(e.id);
+                  return (
+                    <tr><td>{formatDateCH(e.played_on!)}</td>
+                      {SUDOKU_LEVELS.map((l) => {
+                        const v = m?.get(l);
+                        return <td>{v ? `${v.w} von ${v.n} gelöst` : "–"}</td>;
+                      })}
+                      <td class="camp"><ActionOn date={e.played_on!} />{campaigns.has(e.played_on!) ? <CampaignLink date={e.played_on!} word="Sudoku" /> : null}</td></tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : <p>Noch keine Sudokus gespielt.</p>}
+        </div>
+      </Layout>,
+    );
+  }
 
   let todayText: string;
   if (todayEntry) todayText = `${todayEntry.solution} (seit heute aktiv)`;

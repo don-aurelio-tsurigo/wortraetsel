@@ -233,7 +233,8 @@ export const Layout: FC<{ title: string; adminEmail?: string; children?: Child }
       <header class="top">
         <div class="inner">
           <a class="brand" href="/admin">🧩 Rätsel-Backend</a>
-          {adminEmail ? <span class="user">{adminEmail}</span> : null}
+          {adminEmail ? <a class="user" href="/admin/help" style="text-decoration: none">❓ Hilfe</a> : null}
+          {adminEmail ? <span class="user" style="margin-left: 0">{adminEmail}</span> : null}
           {adminEmail === "Admin" ? (
             <form method="post" action="/admin/logout" style="margin: 0">
               <button class="small secondary" type="submit">Abmelden</button>
@@ -259,7 +260,7 @@ export type PuzzleTab = "general" | "access" | "texts" | "words" | "stats" | "pl
 export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle, tab }) => {
   // Vorne das Tagesgeschäft, hinten (rechts, dezenter) die Einstellungen, die sich selten ändern.
   const daily: [PuzzleTab, string][] = [
-    ["words", "Wörter"],
+    ["words", puzzle.type === "sudoku" ? "Sudokus" : "Wörter"],
     ["stats", "Statistik"],
     ["players", "Spieler:innen"],
     ["texts", "Texte & CTAs"],

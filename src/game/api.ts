@@ -11,6 +11,10 @@ import type { ActionRow, EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } 
 import { isInDictionary, parseSettings, wordLength } from "../lib/validation";
 import { nicknameFor, nicknameSuffix, splitLines } from "../lib/nicknames";
 import { evaluateGuess, type Feedback } from "../lib/wordle";
+import {
+  SUDOKU_HINT_PENALTY, SUDOKU_LEVEL_LABELS, SUDOKU_LEVELS, SUDOKU_MAX_HINTS, SUDOKU_MAX_MISTAKES,
+  isSudokuLevel, parseDaily, parsePlayState, type SudokuPlayState,
+} from "../lib/sudoku";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -28,6 +32,7 @@ interface PlayRow {
   won: number | null;
   time_seconds: number | null;
   archive: number;
+  variant: string | null; // Sudoku: gewählte Stufe
 }
 
 // ─── Laden ──────────────────────────────────────────────────────
@@ -203,6 +208,17 @@ function guessesWithFeedback(play: PlayRow, solution: string) {
 function publicPlay(play: PlayRow | null, entry: EntryRow) {
   if (!play) return null;
   const finished = play.won !== null;
+  if (entry.solution === "SUDOKU") {
+    const st = parsePlayState(play.guesses);
+    const daily = parseDaily(entry.data);
+    return {
+      sudoku: st ? { level: st.level, grid: st.grid, hints: st.hints, mistakes: play.attempts } : null,
+      finished,
+      won: play.won === 1,
+      solution: finished && st && daily ? daily[st.level].solution : null,
+      timeSeconds: play.time_seconds,
+    };
+  }
   return {
     guesses: guessesWithFeedback(play, entry.solution),
     finished,
@@ -242,12 +258,12 @@ function freeAccessKind(identity: Identity, player: PlayerRow): AccessInfo["kind
 async function dailyStats(db: D1Database, puzzle: PuzzleRow, uid: string) {
   const { results } = await db
     .prepare(
-      `SELECT won, attempts, time_seconds FROM plays
+      `SELECT won, attempts, time_seconds, variant FROM plays
        WHERE puzzle_id = ? AND uid = ? AND won IS NOT NULL AND archive = 0
        ORDER BY date DESC, started_at DESC LIMIT 1000`,
     )
     .bind(puzzle.id, uid)
-    .all<{ won: number; attempts: number; time_seconds: number | null }>();
+    .all<{ won: number; attempts: number; time_seconds: number | null; variant: string | null }>();
   let streak = 0;
   while (streak < results.length && results[streak].won === 1) streak++;
   let maxStreak = 0;
@@ -257,8 +273,14 @@ async function dailyStats(db: D1Database, puzzle: PuzzleRow, uid: string) {
     maxStreak = Math.max(maxStreak, run);
   }
   const won = results.filter((r) => r.won === 1);
-  const distribution = new Array(maxAttempts(puzzle)).fill(0);
-  for (const r of won) if (r.attempts >= 1 && r.attempts <= distribution.length) distribution[r.attempts - 1]++;
+  let distribution: number[];
+  if (puzzle.type === "sudoku") {
+    // Sudoku: gelöste Rätsel pro Stufe
+    distribution = SUDOKU_LEVELS.map((l) => won.filter((r) => r.variant === l).length);
+  } else {
+    distribution = new Array(maxAttempts(puzzle)).fill(0);
+    for (const r of won) if (r.attempts >= 1 && r.attempts <= distribution.length) distribution[r.attempts - 1]++;
+  }
   const times = won.map((r) => r.time_seconds).filter((t): t is number => t !== null);
   return {
     played: results.length,
@@ -274,6 +296,20 @@ async function dailyStats(db: D1Database, puzzle: PuzzleRow, uid: string) {
 
 /** Anteil der heutigen Spieler:innen, die schlechter waren (weniger Versuche schlagen schnellere Zeit). */
 async function rankFor(db: D1Database, play: PlayRow) {
+  if (play.variant) {
+    // Sudoku: gleiche Stufe, schnellere Zeit schlägt weniger Fehler
+    const r = await db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+           SUM(CASE WHEN uid != ?1 AND (won = 0 OR COALESCE(time_seconds, 1e9) > COALESCE(?3, 1e9)
+                 OR (COALESCE(time_seconds, 1e9) = COALESCE(?3, 1e9) AND attempts > ?2)) THEN 1 ELSE 0 END) AS worse
+         FROM plays WHERE puzzle_id = ?4 AND entry_id = ?5 AND variant = ?6 AND archive = 0 AND won IS NOT NULL`,
+      )
+      .bind(play.uid, play.attempts, play.time_seconds, play.puzzle_id, play.entry_id, play.variant)
+      .first<{ total: number; worse: number | null }>();
+    const others = (r?.total ?? 1) - 1;
+    return { percent: others > 0 ? Math.round(((r?.worse ?? 0) / others) * 100) : null };
+  }
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS total,
@@ -300,20 +336,31 @@ interface LeaderRow {
 }
 
 /** Tages-Rangliste: Gewinner:innen nach Versuchen, dann Zeit, dann wer zuerst fertig war. */
-async function leaderboardFor(db: D1Database, puzzle: PuzzleRow, entryId: string, uid: string) {
-  const order = "attempts ASC, COALESCE(time_seconds, 1e9) ASC, finished_at ASC";
+async function leaderboardFor(db: D1Database, puzzle: PuzzleRow, entryId: string, uid: string, variant: string | null) {
+  // Wordle: weniger Versuche vor schnellerer Zeit. Sudoku (pro Stufe): schnellere Zeit vor weniger Fehlern.
+  const sudoku = !!variant;
+  const order = sudoku
+    ? "COALESCE(time_seconds, 1e9) ASC, attempts ASC, finished_at ASC"
+    : "attempts ASC, COALESCE(time_seconds, 1e9) ASC, finished_at ASC";
+  const [k1, k2] = sudoku
+    ? ["COALESCE(o.time_seconds, 1e9)", "o.attempts"]
+    : ["o.attempts", "COALESCE(o.time_seconds, 1e9)"];
+  const [m1, m2] = sudoku
+    ? ["COALESCE(p.time_seconds, 1e9)", "p.attempts"]
+    : ["p.attempts", "COALESCE(p.time_seconds, 1e9)"];
+  const v = variant ?? "";
   const [top, mine, list] = await Promise.all([
     db.prepare(
       `SELECT uid, attempts, time_seconds FROM plays
-       WHERE puzzle_id = ? AND entry_id = ? AND archive = 0 AND won = 1 ORDER BY ${order} LIMIT ?`,
-    ).bind(puzzle.id, entryId, LEADERBOARD_SIZE).all<{ uid: string; attempts: number; time_seconds: number | null }>(),
+       WHERE puzzle_id = ? AND entry_id = ? AND COALESCE(variant, '') = ? AND archive = 0 AND won = 1 ORDER BY ${order} LIMIT ?`,
+    ).bind(puzzle.id, entryId, v, LEADERBOARD_SIZE).all<{ uid: string; attempts: number; time_seconds: number | null }>(),
     db.prepare(
       `SELECT p.attempts, p.time_seconds,
          (SELECT COUNT(*) FROM plays o WHERE o.puzzle_id = p.puzzle_id AND o.entry_id = p.entry_id
-            AND o.archive = 0 AND o.won = 1 AND (o.attempts < p.attempts
-              OR (o.attempts = p.attempts AND COALESCE(o.time_seconds, 1e9) < COALESCE(p.time_seconds, 1e9))
-              OR (o.attempts = p.attempts AND COALESCE(o.time_seconds, 1e9) = COALESCE(p.time_seconds, 1e9)
-                  AND o.finished_at < p.finished_at))) + 1 AS rank
+            AND COALESCE(o.variant, '') = COALESCE(p.variant, '')
+            AND o.archive = 0 AND o.won = 1 AND (${k1} < ${m1}
+              OR (${k1} = ${m1} AND ${k2} < ${m2})
+              OR (${k1} = ${m1} AND ${k2} = ${m2} AND o.finished_at < p.finished_at))) + 1 AS rank
        FROM plays p WHERE p.puzzle_id = ? AND p.entry_id = ? AND p.uid = ? AND p.archive = 0 AND p.won = 1`,
     ).bind(puzzle.id, entryId, uid).first<{ attempts: number; time_seconds: number | null; rank: number }>(),
     puzzle.nickname_list_id
@@ -389,7 +436,7 @@ async function buildExtras(
     play.archive === 0 && play.won === 1 ? rankFor(db, play) : Promise.resolve(null),
     archiveInfo(db, puzzle, identity, todaysEntryId, today, unlocked),
     // Rangliste nur fürs Tagesrätsel und nur für Member; gesperrt füllt der Browser Platzhalter
-    play.archive === 0 && unlocked ? leaderboardFor(db, puzzle, play.entry_id, identity.uid) : Promise.resolve(null),
+    play.archive === 0 && unlocked ? leaderboardFor(db, puzzle, play.entry_id, identity.uid, play.variant) : Promise.resolve(null),
   ]);
   const next = nextPuzzleDay(today, parseWeekdays(puzzle), pauses);
   return {
@@ -426,6 +473,10 @@ api.get("/:slug/state", async (c) => {
     maxAttempts: maxAttempts(puzzle),
     shareText: puzzle.share_text,
     weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
+    type: puzzle.type,
+    ...(puzzle.type === "sudoku"
+      ? { sudokuRules: { maxMistakes: SUDOKU_MAX_MISTAKES, maxHints: SUDOKU_MAX_HINTS, hintPenalty: SUDOKU_HINT_PENALTY, levels: SUDOKU_LEVEL_LABELS } }
+      : {}),
   };
 
   // Archiv-Rätsel?
@@ -476,6 +527,8 @@ api.get("/:slug/state", async (c) => {
     available: true,
     wordId: entry.id,
     archiveDate,
+    // Sudoku: die Vorgaben der vier Stufen (ohne Lösungen)
+    sudoku: entry.solution === "SUDOKU" ? sudokuGivens(entry) : undefined,
     play: publicPlay(play, entry),
     access,
     extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
@@ -504,12 +557,18 @@ api.get("/:slug/archive", async (c) => {
 
 // ─── POST /api/:slug/guess ──────────────────────────────────────
 
+function sudokuGivens(entry: EntryRow) {
+  const daily = parseDaily(entry.data);
+  if (!daily) return null;
+  return Object.fromEntries(SUDOKU_LEVELS.map((l) => [l, daily[l].puzzle]));
+}
+
 api.post("/:slug/guess", async (c) => {
   const db = c.env.DB;
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body) return c.json({ error: "Ungültige Anfrage." }, 400);
   const puzzle = await loadPuzzle(c, c.req.param("slug"));
-  if (!puzzle) return c.json({ error: "Dieses Rätsel gibt es nicht." }, 404);
+  if (!puzzle || puzzle.type === "sudoku") return c.json({ error: "Dieses Rätsel gibt es nicht." }, 404);
   const identity = await readIdentity(c, "body", body);
   if (!identity) return c.json({ error: "Ungültige Anfrage." }, 400);
 
@@ -599,6 +658,142 @@ api.post("/:slug/guess", async (c) => {
     solved,
     finished,
     solution: finished ? entry.solution : null,
+    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
+    voucher,
+  });
+});
+
+// ─── POST /api/:slug/sudoku ─────────────────────────────────────
+// action: "start" (Stufe wählen), "move" (Zahl setzen), "hint" (ein Feld aufdecken).
+// Die Lösung bleibt auf dem Server; jede Zahl wird hier geprüft.
+
+api.post("/:slug/sudoku", async (c) => {
+  const db = c.env.DB;
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ error: "Ungültige Anfrage." }, 400);
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
+  if (!puzzle || puzzle.type !== "sudoku") return c.json({ error: "Dieses Rätsel gibt es nicht." }, 404);
+  const identity = await readIdentity(c, "body", body);
+  if (!identity) return c.json({ error: "Ungültige Anfrage." }, 400);
+
+  const today = todayZurich();
+  const pauses = await loadPauses(db, puzzle);
+  const todaysEntry = await loadTodaysEntry(db, puzzle, today, pauses);
+  const isArchive = body.archive === true;
+  let entry: EntryRow | null;
+  if (isArchive) {
+    entry = typeof body.wordId === "string" ? await loadArchiveEntry(db, puzzle, body.wordId, today) : null;
+    if (!entry || entry.id === todaysEntry?.id) return c.json({ error: "Dieses Archiv-Rätsel gibt es nicht.", reload: true }, 409);
+  } else {
+    entry = todaysEntry;
+    if (!entry) return c.json({ error: "Aktuell ist kein Rätsel verfügbar." }, 503);
+    if (body.wordId && body.wordId !== entry.id) {
+      return c.json({ error: "Es gibt ein neues Rätsel. Bitte Seite neu laden.", reload: true }, 409);
+    }
+  }
+  const daily = parseDaily(entry.data);
+  if (!daily) return c.json({ error: "Dieses Sudoku ist fehlerhaft." }, 500);
+
+  const player = await upsertPlayer(db, identity);
+  let play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
+  const action = body.action;
+
+  if (action === "start") {
+    if (!isSudokuLevel(body.level)) return c.json({ error: "Unbekannte Stufe." }, 400);
+    if (!play) {
+      let kind: AccessInfo["kind"];
+      if (isArchive) {
+        const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+        kind = arch.unlocked ? freeAccessKind(identity, player) : arch.freeRemaining ? "trial" : "blocked";
+        if (kind === "blocked") return c.json({ archiveLocked: true }, 402);
+      } else {
+        kind = freeAccessKind(identity, player);
+      }
+      const st: SudokuPlayState = { level: body.level, grid: daily[body.level].puzzle, hints: 0 };
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO plays (puzzle_id, uid, entry_id, date, segment, access, archive, guesses, variant)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(puzzle.id, identity.uid, entry.id, today, identity.segment, kind, isArchive ? 1 : 0, JSON.stringify(st), body.level)
+        .run();
+      play = await loadPlay(db, puzzle.id, identity.uid, entry.id);
+      if (!play) return c.json({ error: "Spiel konnte nicht gestartet werden." }, 500);
+    }
+    // Wer schon eine Stufe gewählt hat, bekommt diese zurück
+    return c.json({ ok: true, play: publicPlay(play, entry) });
+  }
+
+  if (action !== "move" && action !== "hint") return c.json({ error: "Ungültige Anfrage." }, 400);
+  const st = play ? parsePlayState(play.guesses) : null;
+  if (!play || !st) return c.json({ error: "Bitte zuerst eine Stufe wählen.", reload: true }, 409);
+  if (play.won !== null) return c.json({ error: "Dieses Rätsel hast du schon gespielt.", reload: true }, 409);
+  const solution = daily[st.level].solution;
+
+  let cell = Number(body.cell);
+  let mistakes = play.attempts;
+  let hints = st.hints;
+  let correct = true;
+  let value: string;
+  if (action === "move") {
+    value = String(body.value ?? "");
+    if (!Number.isInteger(cell) || cell < 0 || cell > 80 || !/^[1-9]$/.test(value)) {
+      return c.json({ error: "Ungültiger Zug." }, 400);
+    }
+    // Schon richtig gesetzt: nichts zu tun
+    if (st.grid[cell] !== "0") return c.json({ ok: true, already: true, cell, value: st.grid[cell], correct: true, mistakes, hints, finished: false });
+    correct = value === solution[cell];
+    if (!correct) mistakes++;
+  } else {
+    if (hints >= SUDOKU_MAX_HINTS) return c.json({ error: "Keine Tipps mehr übrig." }, 400);
+    // Gewähltes leeres Feld, sonst ein zufälliges leeres
+    if (!Number.isInteger(cell) || cell < 0 || cell > 80 || st.grid[cell] !== "0") {
+      const empty = [...st.grid].map((v, i) => (v === "0" ? i : -1)).filter((i) => i >= 0);
+      if (!empty.length) return c.json({ error: "Kein leeres Feld mehr." }, 400);
+      cell = empty[Math.floor(Math.random() * empty.length)];
+    }
+    value = solution[cell];
+    hints++;
+  }
+
+  const grid = correct ? st.grid.slice(0, cell) + value + st.grid.slice(cell + 1) : st.grid;
+  const solved = grid === solution;
+  const lost = mistakes >= SUDOKU_MAX_MISTAKES;
+  const finished = solved || lost;
+  const elapsed = Number(body.elapsedSeconds);
+  // Jeder Tipp kostet Strafzeit, damit die Rangliste fair bleibt
+  const timeSeconds = finished && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 86400
+    ? Math.round(elapsed) + hints * SUDOKU_HINT_PENALTY
+    : null;
+  const next: SudokuPlayState = { level: st.level, grid, hints };
+
+  // Alter Stand als Bedingung: verhindert, dass zwei gleichzeitige Züge sich überschreiben
+  const res = await db
+    .prepare(
+      `UPDATE plays SET guesses = ?, attempts = ?, won = ?, time_seconds = ?,
+         finished_at = CASE WHEN ? THEN datetime('now') ELSE NULL END
+       WHERE puzzle_id = ? AND uid = ? AND entry_id = ? AND attempts = ? AND guesses = ?`,
+    )
+    .bind(JSON.stringify(next), mistakes, finished ? (solved ? 1 : 0) : null, timeSeconds, finished ? 1 : 0,
+      puzzle.id, identity.uid, entry.id, play.attempts, play.guesses)
+    .run();
+  if (res.meta.changes !== 1) return c.json({ error: "Bitte Seite neu laden.", reload: true }, 409);
+
+  const done: PlayRow = { ...play, guesses: JSON.stringify(next), attempts: mistakes, won: finished ? (solved ? 1 : 0) : null, time_seconds: timeSeconds };
+  const voucher = solved && !isArchive
+    ? await voucherFor(db, await activeActionFor(db, puzzle, messageSegment(identity.segment), today), identity, true, today)
+    : null;
+  return c.json({
+    ok: true,
+    cell,
+    value,
+    correct,
+    mistakes,
+    hints,
+    finished,
+    won: solved,
+    timeSeconds,
+    solution: finished ? solution : null,
     extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
     voucher,
   });

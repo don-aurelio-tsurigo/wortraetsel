@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "39";
+const ASSET_VERSION = "40";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -13,8 +13,26 @@ const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" 
   </div>
 );
 
+/** Spielanleitung fürs Sudoku */
+const SudokuHelp: FC = () => (
+  <>
+    <p>
+      Fülle das Feld so, dass in jeder <strong>Zeile</strong>, jeder <strong>Spalte</strong> und jedem{" "}
+      <strong>3×3-Block</strong> jede Zahl von 1 bis 9 genau einmal vorkommt.
+    </p>
+    <ul>
+      <li>Wähle zuerst eine Stufe: Leicht, Mittel, Schwer oder Experte. Pro Tag kannst du nur eine Stufe spielen.</li>
+      <li>Tippe auf ein Feld und dann auf eine Zahl. Falsche Zahlen werden rot. Nach 3 Fehlern ist das Rätsel verloren.</li>
+      <li>Mit <strong>Notizen</strong> merkst du dir mögliche Zahlen. <strong>Löschen</strong> entfernt Notizen oder eine falsche Zahl.</li>
+      <li>Ein <strong>Tipp</strong> deckt ein Feld auf. Du hast 3 Tipps, jeder kostet 30 Sekunden Strafzeit.</li>
+      <li>Die Zeit läuft ab der Wahl der Stufe. Die Rangliste gibt es pro Stufe: schnellste Zeit zuerst.</li>
+    </ul>
+  </>
+);
+
 export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ puzzle, preview }) => {
   const accent = puzzle.accent_color ?? "#2f80ed";
+  const sudoku = puzzle.type === "sudoku";
   return (
     <html lang="de-CH">
       <head>
@@ -38,7 +56,7 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
         {preview ? (
           <div id="previewBar">Vorschau: Dieses Rätsel ist inaktiv und für andere nicht sichtbar. Der Link gilt 24 Stunden.</div>
         ) : null}
-        <div id="app" data-slug={puzzle.slug} data-preview={preview ?? undefined}>
+        <div id="app" data-slug={puzzle.slug} data-preview={preview ?? undefined} data-type={puzzle.type}>
           <h1 class="sr-only">{puzzle.name}</h1>
           {/* Partner-Banner einer Aktion, z.B. «Gipfel der Woche, präsentiert von …» (füllt game.js) */}
           <div id="actionBar" class="hidden"></div>
@@ -105,6 +123,10 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
         <div id="helpModal" class="modal-overlay hidden">
           <div class="modal help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
             <h2 id="helpTitle">So funktioniert's</h2>
+            {sudoku ? (
+              <SudokuHelp />
+            ) : (
+              <>
             <p>
               Errate das gesuchte Wort in <strong data-help="attempts">6</strong> Versuchen. Jeder Versuch muss ein
               Wort mit <strong data-help="length">5</strong> Buchstaben sein. Mit <strong>Enter</strong> bestätigst du.
@@ -123,6 +145,8 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
               <li>Tippe auf ein Feld, um dort einen Buchstaben zu ändern. Die Tastatur zeigt, welche Buchstaben du schon probiert hast.</li>
               <li>Die Zeit läuft ab dem ersten Buchstaben. Die Serie zählt, wie viele Rätsel du nacheinander gelöst hast.</li>
             </ul>
+              </>
+            )}
             <p class="help-schedule" id="helpSchedule">Jeden Rätseltag gibt es ein neues Wort – für alle dasselbe.</p>
             <button class="help-start" id="closeHelp" type="button">Los geht's</button>
           </div>
@@ -138,6 +162,7 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
           </div>
         </div>
 
+        {sudoku ? <script src={`/static/sudoku-game.js?v=${ASSET_VERSION}`} defer></script> : null}
         <script src={`/static/game.js?v=${ASSET_VERSION}`} defer></script>
       </body>
     </html>

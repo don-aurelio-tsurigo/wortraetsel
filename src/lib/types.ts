@@ -8,7 +8,7 @@ export interface Env {
   ADMIN_PASSWORD?: string;
 }
 
-export type PuzzleType = "wordle";
+export type PuzzleType = "wordle" | "sudoku";
 export type PaywallMode = "off" | "shadow" | "on";
 export type PaywallStyle = "soft" | "hard";
 export type Segment = "all" | "member" | "nonmember" | "former";
@@ -147,6 +147,7 @@ export interface EntryRow {
 
 export const PUZZLE_TYPES: Record<PuzzleType, { label: string; defaultSettings: Record<string, unknown> }> = {
   wordle: { label: "Wordle (Wort erraten)", defaultSettings: { wordLength: 5, maxAttempts: 6 } },
+  sudoku: { label: "Sudoku (4 Stufen, eine pro Tag wählbar)", defaultSettings: {} },
 };
 
 export const SEGMENTS: { id: Segment; label: string; hint: string }[] = [

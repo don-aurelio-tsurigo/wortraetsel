@@ -317,3 +317,87 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 .arch-row.won .st { color: var(--correct); }
 .arch-row.lockedrow { color: #9a9584; }
 .arch-row:hover:not(.lockedrow) b { text-decoration: underline; }
+
+/* ─── Sudoku (Spieltyp «sudoku»), angelehnt an 0xPacman/Sudoku (MIT) ─── */
+#app.sudoku { --sdk-line: #d3d6da; --sdk-box: #1a1a1b; --sdk-soft: #f7f4ec; --bad: #b3261e;
+  --sdk-peer: color-mix(in srgb, var(--accent) 7%, #fff); --sdk-same: color-mix(in srgb, var(--accent) 20%, #fff);
+  --sdk-sel: color-mix(in srgb, var(--accent) 30%, #fff); }
+#app.sudoku #boardWrap { width: 100%; margin-bottom: 14px; }
+#app.sudoku #board { display: block; }
+#app.sudoku .side-btn { top: 9px; }
+#app.sudoku .side-btn.left { left: 8px; }
+#app.sudoku .side-btn.right { right: 8px; }
+#app.sudoku #keyboard { gap: 10px; }
+.sdk-hud {
+  display: flex; justify-content: space-around; padding: 8px 48px; margin-bottom: 10px;
+  background: var(--sdk-soft); border-radius: 10px; font-variant-numeric: tabular-nums; min-height: 50px;
+}
+.sdk-hud .stat { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 44px; }
+.sdk-hud .label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.sdk-hud .value { font-size: 15px; font-weight: 700; }
+.sdk-hud .value.bad { color: var(--bad); }
+.sdk-hud .value.hot { animation: sdk-pulse .4s ease; }
+@keyframes sdk-pulse { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+.sdk-board {
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 2px;
+  aspect-ratio: 1; padding: 2px; background: var(--sdk-box); border-radius: 6px; overflow: hidden;
+}
+.sdk-box { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 1px; background: var(--sdk-line); min-width: 0; min-height: 0; }
+.sdk-cell {
+  position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; background: #fff;
+  font-size: clamp(20px, 6.4vw, 28px); font-weight: 500; color: var(--ink); cursor: pointer; user-select: none;
+  transition: background .12s ease;
+}
+.sdk-cell.given { font-weight: 700; }
+.sdk-cell.user { color: var(--accent); font-weight: 600; }
+.sdk-cell.peer { background: var(--sdk-peer); }
+.sdk-cell.same { background: var(--sdk-same); }
+.sdk-cell.selected { background: var(--sdk-sel); box-shadow: inset 0 0 0 2px var(--accent); z-index: 1; }
+.sdk-cell.error { color: var(--bad); }
+.sdk-cell.pending { color: var(--muted); }
+.sdk-cell.hinted { background: color-mix(in srgb, var(--present) 30%, #fff); }
+.sdk-cell.reveal { color: var(--absent); font-weight: 500; }
+.sdk-cell .val { display: block; animation: sdk-pop .2s ease; }
+@keyframes sdk-pop { from { transform: scale(.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.sdk-cell.shake { animation: sdk-shake .35s; }
+@keyframes sdk-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+.sdk-cell.wave { animation: sdk-wave .6s ease; }
+@keyframes sdk-wave { 0% { background: #fff; } 35% { background: var(--correct); color: #fff; } 100% { background: #fff; } }
+.sdk-cell .notes { position: absolute; inset: 2px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); pointer-events: none; }
+.sdk-cell .notes i { font-style: normal; display: grid; place-items: center; font-size: clamp(8px, 2.3vw, 11px); font-weight: 500; color: var(--muted); }
+.sdk-pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+.sdk-key {
+  height: 52px; border: none; border-radius: 4px; cursor: pointer; background: var(--key-default); color: var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; line-height: 1.1;
+  user-select: none; padding: 0;
+}
+.sdk-key:active { filter: brightness(.9); }
+.sdk-key .count { font-size: 10px; font-weight: 500; color: var(--muted); }
+.sdk-key.done, .sdk-key:disabled { opacity: .3; pointer-events: none; }
+.sdk-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sdk-tool {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: none; border-radius: 8px; cursor: pointer;
+  background: var(--sdk-soft, #f7f4ec); color: var(--ink); font-size: 12px; font-weight: 600;
+}
+.sdk-tool .icon { font-size: 17px; line-height: 1; }
+.sdk-tool.active { background: var(--accent); color: #fff; }
+.sdk-tool:disabled { opacity: .4; cursor: default; }
+.sdk-chooser { text-align: center; padding: 24px 4px 8px; }
+.sdk-chooser h2 { margin: 0 0 6px; font-size: 22px; }
+.sdk-chooser p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+.sdk-levels { display: grid; gap: 8px; }
+.sdk-level {
+  display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-radius: 12px; cursor: pointer;
+  border: 1px solid #ece9df; background: #f7f4ec; color: var(--ink); font-size: 16px; font-weight: 600;
+}
+.sdk-level:hover { border-color: var(--accent); }
+.sdk-level:disabled { opacity: .5; cursor: default; }
+.sdk-level .dots { font-size: 11px; letter-spacing: .15em; }
+.sdk-level .dots b { color: var(--accent); }
+.sdk-level .dots i { font-style: normal; color: var(--line); }
+@media (max-width: 480px) {
+  .sdk-pad { gap: 4px; }
+  .sdk-key { height: 46px; font-size: 18px; }
+  .sdk-hud { padding: 6px 44px; }
+}
+.dist-row.named { grid-template-columns: 62px 1fr; }
