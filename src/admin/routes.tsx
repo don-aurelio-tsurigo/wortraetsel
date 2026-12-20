@@ -967,7 +967,10 @@ admin.get("/p/:id/words", async (c) => {
       {upcoming.length < LOW_QUEUE_WARNING ? (
         <div class="flash warn">
           Nur noch {upcoming.length} {upcoming.length === 1 ? "Wort" : "Wörter"} in der Warteschlange.
-          {dates.length ? ` Reicht bis ${formatDateCH(dates[dates.length - 1])}.` : ""} Ist sie leer, bleibt das letzte Wort aktiv.
+          {dates.length ? ` Reicht bis ${formatDateCH(dates[dates.length - 1])}.` : ""}
+          {puzzle.word_list_id
+            ? " Ist sie leer, kommen alle Wörter der Liste in zufälliger Reihenfolge nochmals dran."
+            : " Ist sie leer, bleibt das letzte Wort aktiv."}
         </div>
       ) : null}
 

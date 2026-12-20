@@ -22,7 +22,7 @@ export const HelpContent: FC = () => (
       <h2 style="margin-top: 0">1. Das Prinzip</h2>
       <ul style="line-height: 1.6">
         <li><strong>Ein Rätsel = eine Adresse</strong>, z.B. <code>raetsel-space.ch/zueribriefing</code>. Jedes Rätsel hat eigene Wörter, Texte, Farben und Statistik.</li>
-        <li><strong>Jeden Rätseltag gibt es ein neues Wort</strong> aus der Warteschlange. An den anderen Tagen bleibt das letzte Wort aktiv. Ein gespieltes Wort kommt bei diesem Rätsel nie wieder.</li>
+        <li><strong>Jeden Rätseltag gibt es ein neues Wort</strong> aus der Warteschlange. An den anderen Tagen bleibt das letzte Wort aktiv. Ein gespieltes Wort kommt erst wieder, wenn die ganze Liste durch ist. Dann geht es in zufälliger Reihenfolge von vorne los.</li>
         <li><strong>Der Link im Newsletter enthält eine persönliche ID.</strong> Daran erkennt das Rätsel, wer spielt (Member oder Nicht-Member), speichert Spielstand, Serie und Statistik und vergibt Gutscheine.</li>
         <li><strong>Ohne ID</strong> (z.B. über einen weitergeleiteten Link) kann man spielen, sieht danach aber nur die Box «Für den Newsletter anmelden».</li>
         <li>Der Link öffnet <strong>immer das Rätsel von heute</strong>, auch aus einer älteren Newsletter-Ausgabe.</li>

@@ -23,6 +23,21 @@ export async function upcomingListWords(db: D1Database, puzzleId: string, listId
   return results.map((r) => r.word);
 }
 
+/** Nächstes Wort, wenn die Liste einmal ganz gespielt ist: zufällig unter den am seltensten gespielten. */
+export async function nextRoundWord(db: D1Database, puzzleId: string, listId: string): Promise<string[]> {
+  const row = await db
+    .prepare(
+      `SELECT i.word FROM word_list_items i
+       LEFT JOIN (SELECT solution, COUNT(*) AS n FROM puzzle_entries
+                  WHERE puzzle_id = ? AND played_on IS NOT NULL GROUP BY solution) e ON e.solution = i.word
+       WHERE i.list_id = ?
+       ORDER BY COALESCE(e.n, 0), RANDOM() LIMIT 1`,
+    )
+    .bind(puzzleId, listId)
+    .first<{ word: string }>();
+  return row ? [row.word] : [];
+}
+
 /** Speichert die komplette Reihenfolge eines Rätsels (Wörter sind validiert: nur A–Z). */
 export async function savePuzzleOrder(db: D1Database, puzzleId: string, words: string[]) {
   const stmts = [db.prepare("DELETE FROM puzzle_word_order WHERE puzzle_id = ?").bind(puzzleId)];
@@ -88,7 +103,10 @@ export async function getEntryForDay(
       continue;
     } else if (isPuzzleToday && puzzle.word_list_id) {
       // Globale Liste: nächstes Wort, das dieses Rätsel noch nie hatte, fix auf heute setzen
-      const [word] = await upcomingListWords(db, puzzleId, puzzle.word_list_id, 1);
+      // Sind alle Wörter durch, geht es in zufälliger Reihenfolge weiter: jeweils ein Wort,
+      // das dieses Rätsel am seltensten hatte. So kommt jede Runde jedes Wort genau einmal.
+      let [word] = await upcomingListWords(db, puzzleId, puzzle.word_list_id, 1);
+      if (!word) [word] = await nextRoundWord(db, puzzleId, puzzle.word_list_id);
       if (word) {
         try {
           const id = crypto.randomUUID();
