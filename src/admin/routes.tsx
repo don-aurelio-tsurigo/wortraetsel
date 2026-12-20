@@ -951,14 +951,23 @@ admin.get("/p/:id/words", async (c) => {
                       : null}
                   </td>
                   <td style="text-align: right; white-space: nowrap">
-                    {list ? (
+                    {list ? (<>
                       <form class="move" method="post" action={`/admin/p/${puzzle.id}/listorder/move`} style="display: inline">
                         <input type="hidden" name="word" value={e.solution} />
                         <input type="number" name="to" min="1" max={upcoming.length} placeholder={String(i + 1)} style="width: 70px; padding: 3px 6px" title="An Position verschieben" />{" "}
                         <button class="small secondary" name="dir" value="top" disabled={i === 0} title="An den Anfang">⤒</button>{" "}
                         <button class="small secondary" name="dir" value="up" disabled={i === 0} title="Nach oben">↑</button>{" "}
                         <button class="small secondary" name="dir" value="down" disabled={i === upcoming.length - 1} title="Nach unten">↓</button>
-                      </form>
+                      </form>{" "}
+                      <span style="display: inline-block">
+                        <ConfirmButton
+                          action={`/admin/p/${puzzle.id}/listorder/remove`}
+                          fields={{ word: e.solution }}
+                          label="✕"
+                          confirm={`${e.solution} aus der Wortliste «${list.name}» löschen? Es verschwindet bei allen Rätseln, die diese Liste nutzen.`}
+                        />
+                      </span>
+                    </>
                     ) : <>
                     <form class="move" method="post" action={`${base}/${e.id}/move`} style="display: inline">
                       <input type="hidden" name="to" value="" />
@@ -1706,6 +1715,30 @@ admin.post("/p/:id/listorder/move", async (c) => {
   order.splice(target, 0, word);
   await savePuzzleOrder(c.env.DB, puzzle.id, order);
   return back(c, path);
+});
+
+// Wort aus der Warteschlange löschen: verschwindet aus der globalen Liste und damit bei allen Rätseln
+admin.post("/p/:id/listorder/remove", async (c) => {
+  const puzzle = await loadListPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const path = `/admin/p/${puzzle.id}/words`;
+  const word = str((await c.req.parseBody()).word);
+  const order = await upcomingListWords(c.env.DB, puzzle.id, puzzle.word_list_id);
+  if (!order.includes(word)) return back(c, path, { err: "Wort nicht gefunden oder schon gespielt." });
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("DELETE FROM word_list_items WHERE list_id = ? AND word = ?").bind(puzzle.word_list_id, word),
+    db.prepare("DELETE FROM puzzle_word_order WHERE word = ? AND puzzle_id IN (SELECT id FROM puzzles WHERE word_list_id = ?)")
+      .bind(word, puzzle.word_list_id),
+  ]);
+  // Positionen der Liste lückenlos halten
+  const { results } = await db.prepare("SELECT id FROM word_list_items WHERE list_id = ? ORDER BY position")
+    .bind(puzzle.word_list_id).all<{ id: string }>();
+  await batchChunks(db, [
+    ...results.map((r, i) => db.prepare("UPDATE word_list_items SET position = ? WHERE id = ?").bind(i + 1, r.id)),
+    touchList(db, puzzle.word_list_id),
+  ]);
+  return back(c, path, { ok: `${word} wurde aus der Wortliste gelöscht.` });
 });
 
 // Wort direkt in der Warteschlange eines Rätsels einfügen; kommt automatisch in die globale Liste
