@@ -189,6 +189,16 @@ async function messagesFor(
   return { messages: out, ctaUrl: defaultUrl };
 }
 
+/** Box «Jetzt für den Newsletter anmelden» für Leute ohne Newsletter-ID */
+function signupBox(puzzle: PuzzleRow) {
+  return {
+    title: puzzle.signup_title || "Jeden Morgen ein neues Rätsel",
+    text: puzzle.signup_text || "Abonniere den Newsletter und rätsle jeden Tag mit.",
+    buttonText: puzzle.signup_url ? puzzle.signup_button || "Newsletter abonnieren" : null,
+    buttonUrl: puzzle.signup_url,
+  };
+}
+
 function guessesWithFeedback(play: PlayRow, solution: string) {
   const guesses: string[] = JSON.parse(play.guesses);
   return guesses.map((g) => ({ letters: g.split(""), feedback: evaluateGuess(g, solution) }));
@@ -472,7 +482,8 @@ api.get("/:slug/state", async (c) => {
     archiveDate,
     play: publicPlay(play, entry),
     access,
-    extras: finished ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
+    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
+    signup: identity.segment === "anon" ? signupBox(puzzle) : null,
     messages,
     ctaUrl,
     action: actionInfo,
@@ -592,7 +603,7 @@ api.post("/:slug/guess", async (c) => {
     solved,
     finished,
     solution: finished ? entry.solution : null,
-    extras: finished ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
+    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
     voucher,
   });
 });

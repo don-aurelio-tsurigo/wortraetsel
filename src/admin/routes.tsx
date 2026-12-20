@@ -529,6 +529,26 @@ admin.get("/p/:id/access", async (c) => {
         <label>Rückhol-Link <span class="hint">für ehemalige Member; leer = Membership-Link</span></label>
         <input type="url" name="winback_url" value={puzzle.winback_url ?? ""} placeholder="https://…" />
 
+        <h2>Ohne Newsletter-Link</h2>
+        <p class="hint">
+          Wer das Rätsel ohne persönliche ID spielt (z.B. über einen weitergeleiteten Link), sieht nach dem Spiel
+          keine Zeit, Serie, Statistik oder Teilen-Knöpfe, sondern nur diese Box.
+        </p>
+        <label>Titel</label>
+        <input type="text" name="signup_title" maxlength={120} value={puzzle.signup_title ?? ""} placeholder="Jeden Morgen ein neues Rätsel" />
+        <label>Text</label>
+        <textarea name="signup_text" rows={3} maxlength={600} placeholder="Abonniere den Newsletter und rätsle jeden Tag mit.">{puzzle.signup_text ?? ""}</textarea>
+        <div class="row">
+          <div>
+            <label>Button-Text</label>
+            <input type="text" name="signup_button" maxlength={60} value={puzzle.signup_button ?? ""} placeholder="Newsletter abonnieren" />
+          </div>
+          <div>
+            <label>Anmelde-Link</label>
+            <input type="url" name="signup_url" value={puzzle.signup_url ?? ""} placeholder="https://…" />
+          </div>
+        </div>
+
         <div class="actions"><button type="submit">Speichern</button></div>
       </form>
     </Layout>,
@@ -544,7 +564,8 @@ admin.post("/p/:id/access", async (c) => {
   const mode: PaywallMode = str(body.extras) === "on" ? "on" : "off";
   const membership = normalizeUrl(body.membership_url);
   const winback = normalizeUrl(body.winback_url);
-  const urlError = membership.error ?? winback.error;
+  const signupUrl = normalizeUrl(body.signup_url);
+  const urlError = membership.error ?? winback.error ?? signupUrl.error;
   if (urlError) return back(c, path, { err: urlError });
   if (mode === "on" && !membership.url) {
     return back(c, path, { err: "Für Member-Extras braucht es einen Membership-Link." });
@@ -552,8 +573,15 @@ admin.post("/p/:id/access", async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE puzzles SET paywall_mode = ?, paywall_style = 'soft', membership_url = ?,
-       winback_url = ?, updated_at = datetime('now') WHERE id = ?`,
-  ).bind(mode, membership.url, winback.url, puzzle.id).run();
+       winback_url = ?, signup_title = ?, signup_text = ?, signup_button = ?, signup_url = ?,
+       updated_at = datetime('now') WHERE id = ?`,
+  ).bind(
+    mode, membership.url, winback.url,
+    str(body.signup_title).trim().slice(0, 120) || null,
+    str(body.signup_text).trim().slice(0, 600) || null,
+    str(body.signup_button).trim().slice(0, 60) || null,
+    signupUrl.url, puzzle.id,
+  ).run();
   return back(c, path, { ok: "Gespeichert." });
 });
 

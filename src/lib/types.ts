@@ -30,6 +30,10 @@ export interface PuzzleRow {
   weekly_free: number;
   membership_url: string | null;
   winback_url: string | null;
+  signup_title: string | null;
+  signup_text: string | null;
+  signup_button: string | null;
+  signup_url: string | null;
   share_text: string | null;
   header_html: string | null;
   impressum_url: string | null;

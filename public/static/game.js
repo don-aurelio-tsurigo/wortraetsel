@@ -239,6 +239,7 @@
       strong.textContent = formatDuration(state.timeSeconds);
       $("resultSubtitle").append(strong);
       if (!state.archiveDate) $("resultSubtitle").append(" · 🔥 Serie: " + streak);
+      if (cfg.signup) $("resultSubtitle").innerHTML = "";
     } else {
       $("resultTitle").textContent = "Leider verloren 😔";
       $("resultSubtitle").innerHTML = "";
@@ -290,8 +291,34 @@
       setTimeout(() => { $("copyFeedback").textContent = ""; }, 2000);
     };
     renderExtras(extras, voucherShown);
+
+    // Ohne Newsletter-ID: nur die Anmelde-Box, nichts zum Teilen, keine Zahlen
+    renderSignup(cfg.signup);
+    if (cfg.signup) {
+      box.classList.add("hidden");
+      $("voucherBox").classList.add("hidden");
+      $("shareGrid").textContent = "";
+      $("shareRow").classList.add("hidden");
+      $("extras").innerHTML = "";
+    }
     $("resultModal").classList.remove("hidden");
     $("resultModal").querySelector(".modal").scrollTop = 0;
+  }
+
+  function renderSignup(signup) {
+    const root = $("signupBox");
+    root.innerHTML = "";
+    root.classList.toggle("hidden", !signup);
+    if (!signup) return;
+    root.appendChild(el("h4", null, signup.title));
+    root.appendChild(el("p", null, signup.text));
+    if (signup.buttonText && signup.buttonUrl) {
+      const a = el("a", "paywall-btn", signup.buttonText);
+      a.href = signup.buttonUrl;
+      a.target = "_blank";
+      a.rel = "noopener";
+      root.appendChild(a);
+    }
   }
 
   // ---- Member-Extras: Statistik, Rang, Countdown, Archiv ----
