@@ -254,13 +254,14 @@ export const Flash: FC<{ ok?: string; err?: string }> = ({ ok, err }) => (
   </>
 );
 
-export type PuzzleTab = "general" | "access" | "texts" | "words" | "stats" | "actions";
+export type PuzzleTab = "general" | "access" | "texts" | "words" | "stats" | "players" | "actions";
 
 export const PuzzleHeader: FC<{ puzzle: PuzzleRow; tab: PuzzleTab }> = ({ puzzle, tab }) => {
   // Vorne das Tagesgeschäft, hinten (rechts, dezenter) die Einstellungen, die sich selten ändern.
   const daily: [PuzzleTab, string][] = [
     ["words", "Wörter"],
     ["stats", "Statistik"],
+    ["players", "Spieler:innen"],
     ["texts", "Texte & CTAs"],
     ["actions", "Aktionen"],
   ];

@@ -2231,6 +2231,156 @@ interface DayStats {
   anon: number;
 }
 
+// ─── Tab: Spieler:innen ─────────────────────────────────────────
+
+const PLAYER_SEGMENTS: [string, string][] = [
+  ["newsletter", "Mit Newsletter-ID"], ["member", "Member"], ["nonmember", "Nicht-Member"],
+  ["former", "Ehemalige"], ["anon", "Anonym"], ["all", "Alle"],
+];
+const PLAYER_SORTS: [string, string][] = [
+  ["played", "Meiste Spiele"], ["winrate", "Beste Gewinnquote"], ["attempts", "Wenigste Versuche"],
+  ["time", "Schnellste Zeit"], ["last", "Zuletzt gespielt"],
+];
+const SEGMENT_LABEL: Record<string, string> = { member: "Member", nonmember: "Nicht-Member", former: "Ehemalig", anon: "Anonym" };
+
+interface PlayerStats {
+  uid: string; segment: string | null; played: number; finished: number; won: number;
+  avg_attempts: number | null; avg_time: number | null; first: string; last: string; archive: number;
+}
+
+async function loadPlayerStats(c: Ctx, puzzle: PuzzleRow) {
+  const segment = PLAYER_SEGMENTS.some(([id]) => id === c.req.query("segment")) ? c.req.query("segment")! : "newsletter";
+  const sort = PLAYER_SORTS.some(([id]) => id === c.req.query("sort")) ? c.req.query("sort")! : "played";
+  const q = (c.req.query("q") ?? "").trim().toLowerCase();
+  const db = c.env.DB;
+  const segFilter =
+    segment === "all" ? "" : segment === "newsletter" ? "AND COALESCE(pl.segment, p.segment) != 'anon'" : "AND COALESCE(pl.segment, p.segment) = ?";
+  const { results } = await db.prepare(
+    `SELECT p.uid, COALESCE(pl.segment, MAX(p.segment)) AS segment, COUNT(*) AS played,
+       SUM(p.won IS NOT NULL) AS finished, SUM(p.won = 1) AS won,
+       ROUND(AVG(CASE WHEN p.won = 1 THEN p.attempts END), 2) AS avg_attempts,
+       ROUND(AVG(CASE WHEN p.won = 1 THEN p.time_seconds END)) AS avg_time,
+       MIN(p.date) AS first, MAX(p.date) AS last, SUM(p.archive = 1) AS archive
+     FROM plays p LEFT JOIN players pl ON pl.uid = p.uid
+     WHERE p.puzzle_id = ? ${segFilter}
+     GROUP BY p.uid`,
+  ).bind(puzzle.id, ...(segFilter.includes("?") ? [segment] : [])).all<PlayerStats>();
+
+  const list = puzzle.nickname_list_id
+    ? await db.prepare("SELECT prefixes, animals FROM nickname_lists WHERE id = ?").bind(puzzle.nickname_list_id)
+        .first<{ prefixes: string; animals: string }>()
+    : null;
+  const prefixes = splitLines(list?.prefixes ?? "");
+  const animals = splitLines(list?.animals ?? "");
+  let rows = results.map((r) => ({ ...r, name: nicknameFor(r.uid, prefixes, animals) }));
+  if (q) rows = rows.filter((r) => r.uid.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+
+  const rate = (r: PlayerStats) => (r.finished ? r.won / r.finished : -1);
+  const last = (v: number | null) => (v === null ? Infinity : v);
+  const sorters: Record<string, (a: PlayerStats, b: PlayerStats) => number> = {
+    played: (a, b) => b.played - a.played || rate(b) - rate(a),
+    winrate: (a, b) => rate(b) - rate(a) || b.played - a.played,
+    attempts: (a, b) => last(a.avg_attempts) - last(b.avg_attempts) || b.played - a.played,
+    time: (a, b) => last(a.avg_time) - last(b.avg_time) || b.played - a.played,
+    last: (a, b) => b.last.localeCompare(a.last) || b.played - a.played,
+  };
+  rows.sort(sorters[sort]);
+  return { rows, segment, sort, q };
+}
+
+const fmtTime = (s: number | null) => (s === null ? "–" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+
+admin.get("/p/:id/players", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const { rows, segment, sort, q } = await loadPlayerStats(c, puzzle);
+  const shown = rows.slice(0, 300);
+  const qs = new URLSearchParams({ segment, sort, ...(q ? { q } : {}) }).toString();
+  return c.html(
+    <Layout title={puzzle.name} adminEmail={c.get("adminEmail")}>
+      <PuzzleHeader puzzle={puzzle} tab="players" />
+      <form class="card" method="get" action={`/admin/p/${puzzle.id}/players`}>
+        <div class="row">
+          <div>
+            <label>Gruppe</label>
+            <select name="segment" onchange="this.form.submit()">
+              {PLAYER_SEGMENTS.map(([id, label]) => <option value={id} selected={id === segment}>{label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>Sortierung</label>
+            <select name="sort" onchange="this.form.submit()">
+              {PLAYER_SORTS.map(([id, label]) => <option value={id} selected={id === sort}>{label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>Suche <span class="hint">ID oder Nickname</span></label>
+            <input type="text" name="q" value={q} placeholder="z.B. Limmat-Luchs" />
+          </div>
+        </div>
+        <p class="hint" style="margin-bottom: 0">
+          {rows.length} Personen{rows.length > shown.length ? `, die ersten ${shown.length} angezeigt` : ""}.
+          Versuche und Zeit sind Durchschnitte der gewonnenen Spiele. «Gewinnquote» zählt nur beendete Spiele.{" "}
+          <a href={`/admin/p/${puzzle.id}/players.csv?${qs}`}>Als CSV herunterladen</a>
+        </p>
+      </form>
+      <div class="card">
+        {shown.length === 0 ? <p>Keine Spieler:innen gefunden.</p> : (
+          <div style="overflow-x: auto">
+            <table>
+              <thead>
+                <tr><th>#</th><th>Nickname</th><th>ID</th><th>Gruppe</th><th>Spiele</th><th>Gewonnen</th>
+                  <th>Quote</th><th>Ø Versuche</th><th>Ø Zeit</th><th>Archiv</th><th>Erstes</th><th>Letztes</th></tr>
+              </thead>
+              <tbody>
+                {shown.map((r, i) => (
+                  <tr>
+                    <td>{i + 1}</td>
+                    <td style="white-space: nowrap"><strong>{r.name}</strong></td>
+                    <td class="mono" style="font-size: 12px">{r.uid}</td>
+                    <td>{SEGMENT_LABEL[r.segment ?? ""] ?? r.segment}</td>
+                    <td>{r.played}</td>
+                    <td>{r.won}</td>
+                    <td>{r.finished ? `${Math.round((r.won / r.finished) * 100)}%` : "–"}</td>
+                    <td>{r.avg_attempts ?? "–"}</td>
+                    <td>{fmtTime(r.avg_time)}</td>
+                    <td>{r.archive || ""}</td>
+                    <td style="white-space: nowrap">{formatDateCH(r.first)}</td>
+                    <td style="white-space: nowrap">{formatDateCH(r.last)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Layout>,
+  );
+});
+
+admin.get("/p/:id/players.csv", async (c) => {
+  const puzzle = await loadPuzzle(c);
+  if (!puzzle) return c.notFound();
+  const { rows } = await loadPlayerStats(c, puzzle);
+  const cell = (v: unknown) => {
+    const t = v === null || v === undefined ? "" : String(v);
+    return /[";\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const lines = [
+    ["Nickname", "ID", "Gruppe", "Spiele", "Beendet", "Gewonnen", "Quote %", "Ø Versuche", "Ø Zeit (s)", "Archiv", "Erstes", "Letztes"].join(";"),
+    ...rows.map((r) => [
+      r.name, r.uid, SEGMENT_LABEL[r.segment ?? ""] ?? r.segment, r.played, r.finished, r.won,
+      r.finished ? Math.round((r.won / r.finished) * 100) : "", r.avg_attempts ?? "", r.avg_time ?? "", r.archive, r.first, r.last,
+    ].map(cell).join(";")),
+  ];
+  return new Response("\uFEFF" + lines.join("\r\n"), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${puzzle.slug}-spielerinnen.csv"`,
+    },
+  });
+});
+
 admin.get("/p/:id/stats", async (c) => {
   const puzzle = await loadPuzzle(c);
   if (!puzzle) return c.notFound();
