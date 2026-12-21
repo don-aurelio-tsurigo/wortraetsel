@@ -2548,6 +2548,9 @@ admin.get("/p/:id/stats", async (c) => {
   const archivePlays = await db.prepare(
     `SELECT COUNT(*) AS n, SUM(access = 'trial') AS free FROM plays WHERE puzzle_id = ? AND date >= ? AND archive = 1`,
   ).bind(puzzle.id, since).first<{ n: number; free: number | null }>();
+  const randomPlays = await db.prepare(
+    "SELECT COUNT(*) AS n, COUNT(DISTINCT uid) AS people FROM random_plays WHERE puzzle_id = ? AND date >= ? AND attempts > 0",
+  ).bind(puzzle.id, since).first<{ n: number; people: number }>();
   const rows = dayRes.results as DayStats[];
   const players = Object.fromEntries((playersRes.results as { segment: string; n: number }[]).map((r) => [r.segment, r.n]));
 
@@ -2598,6 +2601,7 @@ admin.get("/p/:id/stats", async (c) => {
         <div class="stats" style="margin-top: 14px">
           <div><strong>{teaserConv.converted ?? 0} / {teaserConv.seen}</strong><span>nach einem Teaser Member geworden (gesamt)</span></div>
           <div><strong>{archivePlays?.n ?? 0}</strong><span>Archiv-Spiele</span></div>
+          <div><strong>{randomPlays?.n ?? 0}</strong><span>Zufallswörter, von {randomPlays?.people ?? 0} {randomPlays?.people === 1 ? "Person" : "Personen"}</span></div>
           <div><strong>{archivePlays?.free ?? 0}</strong><span>davon Gratis-Proben</span></div>
         </div>
         <p class="hint" style="margin-bottom: 0">

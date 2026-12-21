@@ -38,6 +38,39 @@ export async function nextRoundWord(db: D1Database, puzzleId: string, listId: st
   return row ? [row.word] : [];
 }
 
+/** So viele kommende Tageswörter sind vom Zufallsspiel ausgenommen, damit nichts verraten wird. */
+const RANDOM_PROTECTED = 100;
+
+/**
+ * Zufallswort für Member. Nie das heutige Wort und nie eines der nächsten Tageswörter.
+ * Zuerst Wörter, die die Person noch nicht zufällig hatte und die noch nie Tageswort waren.
+ * Ohne Wortliste kommen nur frühere Tageswörter in Frage.
+ */
+export async function randomWord(
+  db: D1Database,
+  puzzle: Pick<PuzzleRow, "id" | "word_list_id">,
+  uid: string,
+  length: number,
+  todaysWord: string | null,
+): Promise<string | null> {
+  const next = puzzle.word_list_id ? await upcomingListWords(db, puzzle.id, puzzle.word_list_id, RANDOM_PROTECTED) : [];
+  const blocked = JSON.stringify(todaysWord ? [...next, todaysWord] : next);
+  const source = puzzle.word_list_id
+    ? "SELECT word FROM word_list_items WHERE list_id = ?1"
+    : "SELECT DISTINCT solution AS word FROM puzzle_entries WHERE puzzle_id = ?1 AND played_on IS NOT NULL";
+  const row = await db
+    .prepare(
+      `SELECT w.word FROM (${source}) w
+       WHERE LENGTH(w.word) = ?2 AND w.word NOT IN (SELECT value FROM json_each(?3))
+       ORDER BY (SELECT COUNT(*) FROM random_plays r WHERE r.puzzle_id = ?4 AND r.uid = ?5 AND r.word = w.word),
+         EXISTS (SELECT 1 FROM puzzle_entries e WHERE e.puzzle_id = ?4 AND e.solution = w.word AND e.played_on IS NOT NULL),
+         RANDOM() LIMIT 1`,
+    )
+    .bind(puzzle.word_list_id ?? puzzle.id, length, blocked, puzzle.id, uid)
+    .first<{ word: string }>();
+  return row?.word ?? null;
+}
+
 /** Speichert die komplette Reihenfolge eines Rätsels (Wörter sind validiert: nur A–Z). */
 export async function savePuzzleOrder(db: D1Database, puzzleId: string, words: string[]) {
   const stmts = [db.prepare("DELETE FROM puzzle_word_order WHERE puzzle_id = ?").bind(puzzleId)];

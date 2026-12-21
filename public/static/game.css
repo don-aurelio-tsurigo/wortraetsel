@@ -38,6 +38,7 @@ html, body {
 }
 .side-btn.left { left: calc(-1 * (var(--side-btn) + var(--side-gap))); }
 .side-btn.right { right: calc(-1 * (var(--side-btn) + var(--side-gap))); }
+.side-btn.second { top: calc((var(--tile-size) - var(--side-btn)) / 2 + var(--side-btn) + 10px); }
 .side-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* Schloss-Badge am Archiv-Knopf für Nicht-Member */
 .lock-badge {
@@ -247,6 +248,13 @@ table.leaderboard.blur { filter: blur(4px); user-select: none; cursor: pointer; 
 .arch-tile.started { border-color: var(--present); }
 .arch-tile.lockedtile { background: #f4f2ec; color: #9a9584; }
 .arch-tile:hover:not(.lockedtile) { border-color: var(--accent); }
+/* «Alle Rätsel» links, Zufallswort rechts daneben */
+.arch-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.random-btn {
+  border: 1.5px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 7px 14px;
+  font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+}
+.random-btn:hover { border-color: var(--accent); color: var(--accent); }
 .text-btn { background: none; border: none; padding: 0; color: var(--accent); font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: underline; }
 /* Member-Box: gelbe Karte in der Farbe des «Für Member»-Labels */
 .cta-box {

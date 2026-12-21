@@ -113,6 +113,7 @@ export const HelpContent: FC = () => (
             <tr><td>Tagesrätsel</td><td>✓</td><td>✓</td><td>✓</td></tr>
             <tr><td>Zeit, Serie, Sprüche, Teilen</td><td>✓</td><td>✓</td><td>–</td></tr>
             <tr><td>Statistik, Rangliste, Archiv</td><td>✓</td><td>verschwommen*</td><td>–</td></tr>
+            <tr><td>Zufallswort 🎲 (nur Worträtsel)</td><td>✓</td><td>–*</td><td>–</td></tr>
             <tr><td>Gelbe Member-Box</td><td>–</td><td>✓</td><td>–</td></tr>
             <tr><td>Box «Newsletter anmelden»</td><td>–</td><td>–</td><td>✓</td></tr>
             <tr><td>Gutschein bei Aktionen</td><td>✓</td><td>✓</td><td>nur Hinweis</td></tr>

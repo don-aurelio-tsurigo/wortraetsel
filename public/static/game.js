@@ -85,6 +85,8 @@
     timeSeconds: null,
     archiveDate: null, // gesetzt, wenn ein Archiv-Rätsel läuft
     todayDone: false, // heutiges Rätsel fertig gespielt -> Archiv-Knopf sichtbar
+    random: false, // ein Zufallswort läuft (zählt für nichts)
+    randomOk: false, // Zufallswörter freigeschaltet
     archiveLocked: false, // Archiv nur für Member -> Schloss am Archiv-Knopf
   };
 
@@ -252,7 +254,7 @@
       const strong = document.createElement("strong");
       strong.textContent = formatDuration(state.timeSeconds);
       $("resultSubtitle").append(strong);
-      if (!state.archiveDate) $("resultSubtitle").append(" · 🔥 Serie: " + streak);
+      if (!state.archiveDate && !state.random) $("resultSubtitle").append(" · 🔥 Serie: " + streak);
       if (cfg.signup) $("resultSubtitle").innerHTML = "";
     } else {
       $("resultTitle").textContent = "Leider verloren 😔";
@@ -292,7 +294,7 @@
     $("shareGrid").style.fontSize = IS_SUDOKU ? "18px" : Math.max(14, 22 - (state.board.length - 1) * 1.4) + "px";
     $("shareRow").classList.toggle("hidden", !won);
     const shareText =
-      cfg.puzzle.name + (state.archiveDate ? " (" + shortDate(state.archiveDate) + ")" : "") +
+      cfg.puzzle.name + (state.random ? " (Zufallswort)" : state.archiveDate ? " (" + shortDate(state.archiveDate) + ")" : "") +
       " ⏱ " + formatDuration(state.timeSeconds) + "\n" + grid +
       (cfg.puzzle.shareText ? "\n\n" + cfg.puzzle.shareText : "");
     $("shareWhatsapp").onclick = () => {
@@ -537,8 +539,18 @@
     const all = el("button", "text-btn", "Alle " + archive.count + " Rätsel");
     all.type = "button";
     all.addEventListener("click", openArchive);
-    box.appendChild(all);
+    const actions = el("div", "arch-actions");
+    actions.appendChild(all);
+    if (state.randomOk) actions.appendChild(randomButton());
+    box.appendChild(actions);
     return box;
+  }
+
+  function randomButton() {
+    const b = el("button", "random-btn", state.random ? "🎲 Noch ein Zufallswort" : "🎲 Zufallswort");
+    b.type = "button";
+    b.addEventListener("click", playRandom);
+    return b;
   }
 
   function memberCta(archiveCount) {
@@ -569,19 +581,25 @@
     if (!extras) return;
     const unlocked = extras.unlocked;
     state.archiveLocked = !unlocked;
+    state.randomOk = !!extras.random;
     updateArchiveBtn();
     const seen = [];
     if (extras.leaderboard) {
       root.appendChild(renderLeaderboard(extras.leaderboard, extras.rank));
       seen.push("leaderboard");
     }
-    if (!state.archiveDate) {
+    if (!state.archiveDate && extras.stats) {
       root.appendChild(renderStats(extras.stats, unlocked));
       seen.push("stats");
     }
     if (extras.archive && extras.archive.count > 0) {
       root.appendChild(renderArchiveStrip(extras.archive));
       seen.push("archive");
+    } else if (state.randomOk) {
+      // Noch kein Archiv: Zufallswort als eigener Block
+      const box = section("Weiterspielen");
+      box.appendChild(randomButton());
+      root.appendChild(box);
     }
     if (!unlocked && !hideCta) {
       root.appendChild(memberCta(extras.archive ? extras.archive.count : 0));
@@ -645,11 +663,21 @@
     load(entryId);
   }
 
+  function playRandom() {
+    $("resultModal").classList.add("hidden");
+    $("archiveModal").classList.add("hidden");
+    setMessage("");
+    load(null, true);
+  }
+
   $("archiveBtn").addEventListener("click", openArchive);
+  $("randomBtn").addEventListener("click", playRandom);
 
   // Der Archiv-Knopf erscheint erst, wenn das heutige Rätsel gespielt ist (oder im Archiv)
   function updateArchiveBtn() {
-    $("archiveBtn").classList.toggle("hidden", !(state.todayDone || state.archiveDate));
+    $("archiveBtn").classList.toggle("hidden", !(state.todayDone || state.archiveDate || state.random));
+    // Während ein Zufallswort läuft, würde der Würfel nur dasselbe Wort nochmals laden
+    $("randomBtn").classList.toggle("hidden", !(state.randomOk && (state.todayDone || state.archiveDate) && !(state.random && !state.finished)));
     $("archiveBtn").classList.toggle("locked", state.archiveLocked);
     $("archiveBtn").setAttribute("aria-label", state.archiveLocked ? "Archiv öffnen (nur für Member)" : "Archiv öffnen");
   }
@@ -766,6 +794,7 @@
           anon: identity.anon,
           wordId: state.wordId,
           archive: !!state.archiveDate,
+          random: state.random,
           guess: guess,
           elapsedSeconds: elapsedSeconds(),
         }),
@@ -785,7 +814,7 @@
     if (!res.ok) {
       state.animating = false;
       setMessage(data.error || "Fehler bei der Anfrage.", "error");
-      if (data.reload) setTimeout(load, 1500);
+      if (data.reload) setTimeout(() => load(null, state.random), 1500);
       return;
     }
     if (!data.validWord) {
@@ -809,7 +838,7 @@
       state.won = !!data.solved;
       state.solution = data.solution;
       state.timeSeconds = elapsedSeconds();
-      if (!state.archiveDate) state.todayDone = true;
+      if (!state.archiveDate && !state.random) state.todayDone = true;
       cfg.voucher = data.voucher || null;
       updateArchiveBtn();
       renderBoard();
@@ -965,12 +994,18 @@
   }
 
   // ---- Laden ----
-  async function load(entryId) {
+  async function load(entryId, random) {
     let data;
     try {
       const qs = new URLSearchParams({ id: identity.id, anon: identity.anon });
       if (entryId) qs.set("entry", entryId);
-      const res = await apiFetch(API + "/state?" + qs.toString());
+      const res = random
+        ? await apiFetch(API + "/random", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: identity.id, anon: identity.anon }),
+        })
+        : await apiFetch(API + "/state?" + qs.toString());
       data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "Fehler");
     } catch (e) {
@@ -990,7 +1025,9 @@
     state.finished = false;
     state.blocked = false;
     state.archiveDate = data.archiveDate || null;
-    $("archiveBar").classList.toggle("hidden", !state.archiveDate);
+    state.random = !!data.random;
+    $("archiveBar").classList.toggle("hidden", !state.archiveDate && !state.random);
+    if (state.random) $("archiveBarText").textContent = "🎲 Zufallswort";
     if (state.archiveDate) $("archiveBarText").textContent = "Archiv-Rätsel vom " + formatNextFree(state.archiveDate);
     updateArchiveBtn();
 

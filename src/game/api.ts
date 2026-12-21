@@ -6,7 +6,7 @@ import { issueVoucher, voucherUrl } from "../lib/vouchers";
 import { type AccessInfo, type PlayerRow } from "../lib/access";
 import { todayZurich } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
-import { getEntryForDay, isPuzzleDay, parseWeekdays } from "../lib/schedule";
+import { getEntryForDay, isPuzzleDay, parseWeekdays, randomWord } from "../lib/schedule";
 import type { ActionRow, EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } from "../lib/types";
 import { isInDictionary, parseSettings, wordLength } from "../lib/validation";
 import { nicknameFor, nicknameSuffix, splitLines } from "../lib/nicknames";
@@ -444,6 +444,24 @@ async function buildExtras(
     rank: rank ? (unlocked ? rank : { percent: null, locked: true }) : null,
     leaderboard: play.archive === 0 ? (leaderboard ?? { locked: true }) : null,
     archive,
+    // Zufallswort: gleiche Freischaltung wie das Archiv, nur bei Worträtseln
+    random: unlocked && puzzle.type === "wordle",
+  };
+}
+
+function puzzleInfo(puzzle: PuzzleRow) {
+  return {
+    name: puzzle.name,
+    slug: puzzle.slug,
+    accentColor: puzzle.accent_color,
+    wordLength: wordLength(puzzle),
+    maxAttempts: maxAttempts(puzzle),
+    shareText: puzzle.share_text,
+    weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
+    type: puzzle.type,
+    ...(puzzle.type === "sudoku"
+      ? { sudokuRules: { maxMistakes: SUDOKU_MAX_MISTAKES, maxHints: SUDOKU_MAX_HINTS, hintPenalty: SUDOKU_HINT_PENALTY, levels: SUDOKU_LEVEL_LABELS } }
+      : {}),
   };
 }
 
@@ -462,19 +480,7 @@ api.get("/:slug/state", async (c) => {
   const [todaysEntry, player] = await Promise.all([loadTodaysEntry(db, puzzle, today, pauses), upsertPlayer(db, identity)]);
   const segment = messageSegment(identity.segment);
 
-  const info = {
-    name: puzzle.name,
-    slug: puzzle.slug,
-    accentColor: puzzle.accent_color,
-    wordLength: wordLength(puzzle),
-    maxAttempts: maxAttempts(puzzle),
-    shareText: puzzle.share_text,
-    weekdays: parseWeekdays(puzzle), // ISO 1=Mo … 7=So, für die Spielanleitung
-    type: puzzle.type,
-    ...(puzzle.type === "sudoku"
-      ? { sudokuRules: { maxMistakes: SUDOKU_MAX_MISTAKES, maxHints: SUDOKU_MAX_HINTS, hintPenalty: SUDOKU_HINT_PENALTY, levels: SUDOKU_LEVEL_LABELS } }
-      : {}),
-  };
+  const info = puzzleInfo(puzzle);
 
   // Archiv-Rätsel?
   const requested = c.req.query("entry");
@@ -560,6 +566,136 @@ function sudokuGivens(entry: EntryRow) {
   return Object.fromEntries(SUDOKU_LEVELS.map((l) => [l, daily[l].puzzle]));
 }
 
+/** Prüft einen Rateversuch auf Länge und Wörterbuch. */
+async function checkGuess(db: D1Database, puzzle: PuzzleRow, raw: unknown, solution: string) {
+  const len = wordLength(puzzle);
+  const guess = String(raw ?? "").trim().toUpperCase();
+  if (!new RegExp(`^[A-Z]{${len}}$`).test(guess)) {
+    return { error: `Bitte genau ${len} Buchstaben eingeben.` };
+  }
+  // Die Lösung gilt immer als gültig. Das Wörterbuch ist deutsch: bei Listen in anderen
+  // Sprachen wird jedes Wort mit der richtigen Länge akzeptiert.
+  const german = !puzzle.word_list_id || (await listLanguage(db, puzzle.word_list_id)) === "de";
+  const valid = guess === solution || (len === 5 && german ? isInDictionary(guess) : true);
+  return { guess, valid };
+}
+
+// ─── Zufallswort (Member-Extra) ─────────────────────────────────
+// Eigene Tabelle random_plays: zählt nicht für Serie, Statistik, Rangliste oder Gutscheine.
+
+interface RandomPlayRow {
+  id: string;
+  word: string;
+  guesses: string;
+  attempts: number;
+  won: number | null;
+}
+
+async function randomAllowed(db: D1Database, puzzle: PuzzleRow, identity: Identity) {
+  if (identity.segment === "anon") return null;
+  const player = await upsertPlayer(db, identity);
+  return extrasUnlocked(puzzle, identity, player) ? player : null;
+}
+
+/** Startet ein Zufallswort oder setzt ein angefangenes fort. */
+api.post("/:slug/random", async (c) => {
+  const db = c.env.DB;
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
+  const puzzle = await loadPuzzle(c, c.req.param("slug"));
+  if (!puzzle || puzzle.type !== "wordle") return c.json({ ok: false, error: "Dieses Rätsel gibt es nicht." }, 404);
+  const identity = await readIdentity(c, "body", body);
+  if (!identity) return c.json({ ok: false, error: "Ungültige Anfrage." }, 400);
+  const player = await randomAllowed(db, puzzle, identity);
+  if (!player) return c.json({ ok: false, error: "Zufallswörter gibt es nur für Member." }, 402);
+
+  const today = todayZurich();
+  let play = await db
+    .prepare("SELECT * FROM random_plays WHERE puzzle_id = ? AND uid = ? AND won IS NULL ORDER BY started_at DESC LIMIT 1")
+    .bind(puzzle.id, identity.uid)
+    .first<RandomPlayRow>();
+  if (!play) {
+    const todaysEntry = await loadTodaysEntry(db, puzzle, today, await loadPauses(db, puzzle));
+    const word = await randomWord(db, puzzle, identity.uid, wordLength(puzzle), todaysEntry?.solution ?? null);
+    if (!word) return c.json({ ok: false, error: "Im Moment gibt es keine Zufallswörter." }, 404);
+    play = { id: crypto.randomUUID(), word, guesses: "[]", attempts: 0, won: null };
+    await db
+      .prepare("INSERT INTO random_plays (id, puzzle_id, uid, word, date) VALUES (?, ?, ?, ?, ?)")
+      .bind(play.id, puzzle.id, identity.uid, word, today)
+      .run();
+  }
+  const segment = messageSegment(identity.segment);
+  // Weder Tageskampagnen noch Aktionen: die gehören zum Rätsel des Tages
+  const { messages, ctaUrl } = await messagesFor(db, puzzle, segment, "", null);
+  const guesses: string[] = JSON.parse(play.guesses);
+  return c.json({
+    ok: true,
+    puzzle: puzzleInfo(puzzle),
+    segment,
+    available: true,
+    random: true,
+    wordId: play.id,
+    archiveDate: null,
+    play: guesses.length
+      ? {
+          guesses: guesses.map((g) => ({ letters: g.split(""), feedback: evaluateGuess(g, play.word) })),
+          finished: false, won: false, solution: null, timeSeconds: null,
+        }
+      : null,
+    access: { kind: freeAccessKind(identity, player), trialRemaining: null, nextFree: null, graceUntil: null },
+    extras: null,
+    signup: null,
+    messages,
+    ctaUrl,
+    action: null,
+    voucher: null,
+  });
+});
+
+async function randomGuess(c: Ctx, puzzle: PuzzleRow, identity: Identity, body: Record<string, unknown>) {
+  const db = c.env.DB;
+  const player = await randomAllowed(db, puzzle, identity);
+  if (!player) return c.json({ error: "Zufallswörter gibt es nur für Member." }, 403);
+  const play = await db
+    .prepare("SELECT * FROM random_plays WHERE id = ? AND puzzle_id = ? AND uid = ?")
+    .bind(String(body.wordId ?? ""), puzzle.id, identity.uid)
+    .first<RandomPlayRow>();
+  if (!play || play.won !== null) return c.json({ error: "Dieses Zufallswort ist schon gespielt.", reload: true }, 409);
+
+  const checked = await checkGuess(db, puzzle, body.guess, play.word);
+  if ("error" in checked) return c.json({ error: checked.error }, 400);
+  if (!checked.valid) return c.json({ validWord: false });
+
+  const feedback: Feedback[] = evaluateGuess(checked.guess, play.word);
+  const solved = feedback.every((f) => f === "correct");
+  const attempts = play.attempts + 1;
+  const finished = solved || attempts >= maxAttempts(puzzle);
+  const elapsed = Number(body.elapsedSeconds);
+  const timeSeconds = finished && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 86400 ? Math.round(elapsed) : null;
+  // attempts = alter Wert: verhindert, dass zwei gleichzeitige Versuche beide zählen
+  const res = await db
+    .prepare(
+      `UPDATE random_plays SET guesses = ?, attempts = ?, won = ?, time_seconds = ?,
+         finished_at = CASE WHEN ? THEN datetime('now') ELSE NULL END
+       WHERE id = ? AND attempts = ? AND won IS NULL`,
+    )
+    .bind(JSON.stringify([...JSON.parse(play.guesses), checked.guess]), attempts, finished ? (solved ? 1 : 0) : null,
+      timeSeconds, finished ? 1 : 0, play.id, play.attempts)
+    .run();
+  if (res.meta.changes !== 1) return c.json({ error: "Bitte Seite neu laden.", reload: true }, 409);
+
+  let extras = null;
+  if (finished) {
+    const today = todayZurich();
+    const todaysEntry = await loadTodaysEntry(db, puzzle, today, await loadPauses(db, puzzle));
+    extras = {
+      unlocked: true, stats: null, rank: null, leaderboard: null, random: true,
+      archive: await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, true),
+    };
+  }
+  return c.json({ validWord: true, feedback, solved, finished, solution: finished ? play.word : null, extras, voucher: null });
+}
+
 api.post("/:slug/guess", async (c) => {
   const db = c.env.DB;
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
@@ -568,6 +704,8 @@ api.post("/:slug/guess", async (c) => {
   if (!puzzle || puzzle.type === "sudoku") return c.json({ error: "Dieses Rätsel gibt es nicht." }, 404);
   const identity = await readIdentity(c, "body", body);
   if (!identity) return c.json({ error: "Ungültige Anfrage." }, 400);
+
+  if (body.random === true) return randomGuess(c, puzzle, identity, body);
 
   const today = todayZurich();
   const pauses = await loadPauses(db, puzzle);
@@ -585,15 +723,9 @@ api.post("/:slug/guess", async (c) => {
     }
   }
 
-  const len = wordLength(puzzle);
-  const guess = String(body.guess ?? "").trim().toUpperCase();
-  if (!new RegExp(`^[A-Z]{${len}}$`).test(guess)) {
-    return c.json({ error: `Bitte genau ${len} Buchstaben eingeben.` }, 400);
-  }
-  // Die Lösung gilt immer als gültig. Das Wörterbuch ist deutsch: bei Listen in anderen
-  // Sprachen wird jedes Wort mit der richtigen Länge akzeptiert.
-  const german = !puzzle.word_list_id || (await listLanguage(db, puzzle.word_list_id)) === "de";
-  const valid = guess === entry.solution || (len === 5 && german ? isInDictionary(guess) : true);
+  const checked = await checkGuess(db, puzzle, body.guess, entry.solution);
+  if ("error" in checked) return c.json({ error: checked.error }, 400);
+  const { guess, valid } = checked;
   if (!valid) return c.json({ validWord: false });
 
   const player = await upsertPlayer(db, identity);

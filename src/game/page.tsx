@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import type { PuzzleRow } from "../lib/types";
 
 // Version der statischen Dateien: bei Änderungen an game.js/game.css hochzählen
-const ASSET_VERSION = "42";
+const ASSET_VERSION = "43";
 
 /** Beispielzeile für die Spielanleitung; `mark` = Index des markierten Buchstabens. */
 const HelpExample: FC<{ word: string; mark: number; kind: "correct" | "present" | "absent" }> = ({ word, mark, kind }) => (
@@ -76,6 +76,14 @@ export const GamePage: FC<{ puzzle: PuzzleRow; preview?: string | null }> = ({ p
               <span class="lock-badge" aria-hidden="true">
                 <svg viewBox="0 0 16 16" width="10" height="10"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /><rect x="2.5" y="6.5" width="11" height="8.5" rx="2.6" fill="currentColor" /></svg>
               </span>
+            </button>
+            {/* Zufallswort für Member, direkt unter dem Archiv-Knopf */}
+            <button class="side-btn left second hidden" id="randomBtn" type="button" title="Zufälliges Wort spielen" aria-label="Zufälliges Wort spielen">
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2" />
+                <circle cx="8.2" cy="8.2" r="1.7" fill="currentColor" /><circle cx="15.8" cy="8.2" r="1.7" fill="currentColor" /><circle cx="12" cy="12" r="1.7" fill="currentColor" />
+                <circle cx="8.2" cy="15.8" r="1.7" fill="currentColor" /><circle cx="15.8" cy="15.8" r="1.7" fill="currentColor" />
+              </svg>
             </button>
             <div id="board"></div>
             <button class="side-btn right" id="helpBtn" type="button" title="So funktioniert's" aria-label="Spielanleitung öffnen">?</button>
