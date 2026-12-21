@@ -97,7 +97,7 @@ export const HelpContent: FC = () => (
     <div class="card" id="alltag">
       <h2 style="margin-top: 0">3. Im Alltag</h2>
       <ul style="line-height: 1.6">
-        <li><strong>Wörter:</strong> Ab und zu prüfen, ob die Warteschlange reicht («reicht bis …» oben im Tab Wörter).</li>
+        <li><strong>Wörter:</strong> Mit Wortliste geht der Nachschub nie aus, nach dem letzten Wort beginnt eine neue, gemischte Runde. Nur bei Rätseln mit eigenen Wörtern ohne Liste musst du nachfüllen; die Übersicht warnt mit «wenig».</li>
         <li><strong>CTA für einen bestimmten Tag:</strong> In der Warteschlange beim Datum auf <strong>«+ CTA»</strong>. Der Text erscheint nur an diesem Tag, z.B. mit Link zum passenden Artikel.</li>
         <li><strong>Statistik:</strong> Spiele, Gewinnrate, Versuche und Klicks auf die Member-Teaser pro Tag.</li>
         <li><strong>Spieler:innen:</strong> Wer spielt wie oft und wie erfolgreich, mit Nickname, ID und CSV-Export.</li>

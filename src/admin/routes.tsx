@@ -156,9 +156,10 @@ admin.get("/", async (c) => {
          ELSE (SELECT COUNT(*) FROM word_list_items i WHERE i.list_id = p.word_list_id
                AND NOT EXISTS (SELECT 1 FROM puzzle_entries e WHERE e.puzzle_id = p.id
                                AND e.solution = i.word AND e.played_on IS NOT NULL))
-       END AS queue
+       END AS queue,
+       (SELECT COUNT(*) FROM word_list_items i WHERE i.list_id = p.word_list_id) AS list_size
      FROM puzzles p ORDER BY p.name`,
-  ).all<PuzzleRow & { queue: number }>();
+  ).all<PuzzleRow & { queue: number; list_size: number }>();
 
   return c.html(
     <Layout title="Rätsel" adminEmail={c.get("adminEmail")}>
@@ -179,7 +180,7 @@ admin.get("/", async (c) => {
         ) : (
           <table>
             <thead>
-              <tr><th>Name</th><th>Adresse</th><th>Typ</th><th>Status</th><th>Member-Extras</th><th>Wörter in Warteschlange</th></tr>
+              <tr><th>Name</th><th>Adresse</th><th>Typ</th><th>Status</th><th>Member-Extras</th><th>Nachschub</th></tr>
             </thead>
             <tbody>
               {results.map((p) => (
@@ -189,10 +190,7 @@ admin.get("/", async (c) => {
                   <td>{PUZZLE_TYPES[p.type]?.label ?? p.type}</td>
                   <td><span class={p.active ? "badge on" : "badge"}>{p.active ? "aktiv" : "inaktiv"}</span></td>
                   <td>{paywallLabel(p.paywall_mode)}</td>
-                  <td>
-                    {p.queue}{" "}
-                    {p.queue < LOW_QUEUE_WARNING ? <span class="badge warn">wenig</span> : null}
-                  </td>
+                  <td><Supply puzzle={p} /></td>
                 </tr>
               ))}
             </tbody>
@@ -202,6 +200,26 @@ admin.get("/", async (c) => {
     </Layout>,
   );
 });
+
+/** Nachschub: Sudokus und Wortlisten gehen nie aus, nur eigene Wörter ohne Liste können leer werden. */
+function Supply({ puzzle: p }: { puzzle: PuzzleRow & { queue: number; list_size: number } }) {
+  if (p.type === "sudoku") return <>automatisch, jeden Rätseltag neu</>;
+  if (p.word_list_id && p.list_size > 0) {
+    return (
+      <>
+        läuft endlos
+        <br />
+        <span class="hint">{p.queue > 0 ? `${p.queue} von ${p.list_size} Wörtern noch neu` : `alle ${p.list_size} Wörter gespielt, neue Runde läuft`}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      {p.queue} {p.queue === 1 ? "Wort" : "Wörter"}{" "}
+      {p.queue < LOW_QUEUE_WARNING ? <span class="badge warn">wenig</span> : null}
+    </>
+  );
+}
 
 function paywallLabel(mode: PaywallMode) {
   return mode === "on" ? "Member-Extras an" : "für alle offen";
