@@ -36,13 +36,3 @@ export function formatDateCH(date: string): string {
   const wd = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][isoWeekday(date) - 1];
   return `${wd} ${d}.${m}.${y}`;
 }
-
-/** Zeitpunkt (ms seit Epoche), an dem in Zürich der Tag `date` beginnt. Berücksichtigt Sommerzeit. */
-export function zurichMidnightMs(date: string): number {
-  const utcMidnight = Date.parse(`${date}T00:00:00Z`);
-  for (const offsetHours of [1, 2]) {
-    const candidate = utcMidnight - offsetHours * 3600_000;
-    if (todayZurich(new Date(candidate)) === date && todayZurich(new Date(candidate - 1)) !== date) return candidate;
-  }
-  return utcMidnight - 3600_000;
-}

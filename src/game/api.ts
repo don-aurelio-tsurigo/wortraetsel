@@ -4,9 +4,9 @@ import { actionForDay } from "../lib/actions";
 import { checkPreviewToken } from "../lib/auth";
 import { issueVoucher, voucherUrl } from "../lib/vouchers";
 import { type AccessInfo, type PlayerRow } from "../lib/access";
-import { todayZurich, zurichMidnightMs } from "../lib/dates";
+import { todayZurich } from "../lib/dates";
 import { messageSegment, resolveIdentity, type Identity } from "../lib/identity";
-import { getEntryForDay, isPuzzleDay, nextPuzzleDay, parseWeekdays } from "../lib/schedule";
+import { getEntryForDay, isPuzzleDay, parseWeekdays } from "../lib/schedule";
 import type { ActionRow, EntryRow, Env, MessageRow, PauseRow, PuzzleRow, Slot } from "../lib/types";
 import { isInDictionary, parseSettings, wordLength } from "../lib/validation";
 import { nicknameFor, nicknameSuffix, splitLines } from "../lib/nicknames";
@@ -428,7 +428,6 @@ async function buildExtras(
   play: PlayRow,
   todaysEntryId: string | null,
   today: string,
-  pauses: PauseRow[],
 ) {
   const unlocked = extrasUnlocked(puzzle, identity, player);
   const [stats, rank, archive, leaderboard] = await Promise.all([
@@ -438,14 +437,12 @@ async function buildExtras(
     // Rangliste nur fürs Tagesrätsel und nur für Member; gesperrt füllt der Browser Platzhalter
     play.archive === 0 && unlocked ? leaderboardFor(db, puzzle, play.entry_id, identity.uid, play.variant) : Promise.resolve(null),
   ]);
-  const next = nextPuzzleDay(today, parseWeekdays(puzzle), pauses);
   return {
     unlocked,
     // Gesperrt: nur die Serie ist echt, den Rest füllt der Browser mit Platzhaltern
     stats: unlocked ? stats : { streak: stats.streak },
     rank: rank ? (unlocked ? rank : { percent: null, locked: true }) : null,
     leaderboard: play.archive === 0 ? (leaderboard ?? { locked: true }) : null,
-    nextPuzzleInSeconds: next ? Math.max(0, Math.round((zurichMidnightMs(next) - Date.now()) / 1000)) : null,
     archive,
   };
 }
@@ -531,7 +528,7 @@ api.get("/:slug/state", async (c) => {
     sudoku: entry.solution === "SUDOKU" ? sudokuGivens(entry) : undefined,
     play: publicPlay(play, entry),
     access,
-    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today, pauses) : null,
+    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, play, todaysEntry?.id ?? null, today) : null,
     signup: identity.segment === "anon" ? signupBox(puzzle) : null,
     messages,
     ctaUrl,
@@ -658,7 +655,7 @@ api.post("/:slug/guess", async (c) => {
     solved,
     finished,
     solution: finished ? entry.solution : null,
-    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
+    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today) : null,
     voucher,
   });
 });
@@ -794,14 +791,14 @@ api.post("/:slug/sudoku", async (c) => {
     won: solved,
     timeSeconds,
     solution: finished ? solution : null,
-    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today, pauses) : null,
+    extras: finished && identity.segment !== "anon" ? await buildExtras(db, puzzle, identity, player, done, todaysEntry?.id ?? null, today) : null,
     voucher,
   });
 });
 
 // ─── POST /api/:slug/teaser (Member-Teaser gesehen/angeklickt) ──
 
-const TEASER_KINDS = ["stats", "rank", "leaderboard", "archive", "countdown", "cta"];
+const TEASER_KINDS = ["stats", "rank", "leaderboard", "archive", "cta"];
 
 api.post("/:slug/teaser", async (c) => {
   const db = c.env.DB;

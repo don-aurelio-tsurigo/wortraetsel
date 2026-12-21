@@ -2582,13 +2582,13 @@ admin.get("/p/:id/stats", async (c) => {
           <table>
             <thead><tr><th>Teaser</th><th>Personen gesehen</th><th>Klicks</th><th>Klickrate</th></tr></thead>
             <tbody>
-              {([["rank", "Rang (verschwommen)"], ["leaderboard", "Rangliste (verschwommen)"], ["stats", "Statistik (verschwommen)"], ["countdown", "Countdown"],
+              {([["rank", "Rang (verschwommen)"], ["leaderboard", "Rangliste (verschwommen)"], ["stats", "Statistik (verschwommen)"],
                 ["archive", "Archiv (gesperrt)"], ["cta", "Member-Kasten / Button"]] as const).map(([kind, label]) => {
                 const t = teasers.get(kind);
                 return (
                   <tr>
                     <td>{label}</td><td>{t?.people ?? 0}</td><td>{t?.clicks ?? 0}</td>
-                    <td>{kind === "countdown" ? "–" : pct(t?.clicks ?? 0, t?.views ?? 0)}</td>
+                    <td>{pct(t?.clicks ?? 0, t?.views ?? 0)}</td>
                   </tr>
                 );
               })}

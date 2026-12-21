@@ -339,11 +339,10 @@
     }
   }
 
-  // ---- Member-Extras: Statistik, Rang, Countdown, Archiv ----
+  // ---- Member-Extras: Statistik, Rang, Archiv ----
   // Nicht-Member sehen dieselben Bausteine verschwommen. Die echten Zahlen schickt der
   // Server dann gar nicht erst; unter dem Blur stehen Platzhalter.
   const FAKE_STATS = { played: 37, winRate: 89, maxStreak: 14, distribution: [1, 4, 11, 9, 5, 2], bestTime: 71, avgTime: 164 };
-  let countdownTimer = null;
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -500,31 +499,6 @@
     return box;
   }
 
-  function formatCountdown(seconds) {
-    const s = Math.max(0, seconds);
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    return (h >= 24 ? Math.floor(h / 24) + "T " + String(h % 24).padStart(2, "0") : String(h).padStart(2, "0")) +
-      ":" + String(m).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-  }
-
-  function renderCountdown(seconds) {
-    const box = section("Nächstes Rätsel");
-    const clock = el("div", "countdown", formatCountdown(seconds));
-    box.append(clock, el("div", "countdown-label", "bis zum nächsten Wort"));
-    const endAt = Date.now() + seconds * 1000;
-    if (countdownTimer) clearInterval(countdownTimer);
-    countdownTimer = setInterval(() => {
-      const left = Math.round((endAt - Date.now()) / 1000);
-      clock.textContent = formatCountdown(left);
-      if (left <= 0) {
-        clearInterval(countdownTimer);
-        clock.textContent = "Jetzt da!";
-      }
-    }, 1000);
-    return box;
-  }
-
   function archivePlayable(archive, item) {
     return archive.unlocked || item.status !== "new" || (archive.freeRemaining || 0) > 0;
   }
@@ -604,10 +578,6 @@
     if (!state.archiveDate) {
       root.appendChild(renderStats(extras.stats, unlocked));
       seen.push("stats");
-    }
-    if (extras.nextPuzzleInSeconds !== null && extras.nextPuzzleInSeconds !== undefined) {
-      root.appendChild(renderCountdown(extras.nextPuzzleInSeconds));
-      seen.push("countdown");
     }
     if (extras.archive && extras.archive.count > 0) {
       root.appendChild(renderArchiveStrip(extras.archive));
