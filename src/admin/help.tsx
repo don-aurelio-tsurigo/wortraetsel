@@ -65,7 +65,7 @@ export const HelpContent: FC = () => (
 
       <h3>Schritt 4 · Zugang</h3>
       <ul style="line-height: 1.6">
-        <li><strong>Member-Extras an/aus:</strong> Bei «An» sehen nur Member Statistik, Rangliste und Archiv. Nicht-Member sehen sie verschwommen mit der gelben Member-Box. Das Tagesrätsel ist immer für alle frei.</li>
+        <li><strong>Member-Extras an/aus:</strong> Bei «An» sehen nur Member Statistik, Rangliste und Archiv. Nicht-Member sehen in ihren ersten 5 Spielen alles, danach verschwommen mit der gelben Member-Box. Gezählt werden beendete Tagesrätsel, pro Rätsel separat. Das Tagesrätsel ist immer für alle frei.</li>
         <li><strong>Membership-Link:</strong> Ziel des Knopfs «Member werden».</li>
         <li><strong>Ohne Newsletter-Link:</strong> Titel, Text, Button und Anmelde-Link der Box für Leute ohne ID.</li>
       </ul>
@@ -112,15 +112,15 @@ export const HelpContent: FC = () => (
           <tbody>
             <tr><td>Tagesrätsel</td><td>✓</td><td>✓</td><td>✓</td></tr>
             <tr><td>Zeit, Serie, Sprüche, Teilen</td><td>✓</td><td>✓</td><td>–</td></tr>
-            <tr><td>Statistik, Rangliste, Archiv</td><td>✓</td><td>verschwommen*</td><td>–</td></tr>
-            <tr><td>Zufallswort 🎲 (nur Worträtsel)</td><td>✓</td><td>–*</td><td>–</td></tr>
-            <tr><td>Gelbe Member-Box</td><td>–</td><td>✓</td><td>–</td></tr>
+            <tr><td>Statistik, Rangliste, Archiv</td><td>✓</td><td>die ersten 5 Spiele, dann verschwommen*</td><td>–</td></tr>
+            <tr><td>Zufallswort 🎲 (nur Worträtsel)</td><td>✓</td><td>die ersten 5 Spiele*</td><td>–</td></tr>
+            <tr><td>Gelbe Member-Box</td><td>–</td><td>ab dem 6. Spiel*</td><td>–</td></tr>
             <tr><td>Box «Newsletter anmelden»</td><td>–</td><td>–</td><td>✓</td></tr>
             <tr><td>Gutschein bei Aktionen</td><td>✓</td><td>✓</td><td>nur Hinweis</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="hint">* bei «Member-Extras: An». Bei «Aus» sehen Nicht-Member alles. Ehemalige Member werden wie Nicht-Member behandelt.</p>
+      <p class="hint">* bei «Member-Extras: An». Bei «Aus» sehen Nicht-Member immer alles. Ehemalige Member werden wie Nicht-Member behandelt.</p>
     </div>
 
     <div class="card" id="aktionen">

@@ -240,12 +240,23 @@ function graceActive(player: PlayerRow): boolean {
   return !!player.grace_until && new Date(player.grace_until) > new Date();
 }
 
+/** So viele beendete Tagesrätsel lang (pro Rätsel) sehen auch Nicht-Member alle Extras. */
+const FREE_EXTRA_GAMES = 5;
+
 /**
- * Sehen Statistik, Rang und das ganze Archiv. Ist die Paywall aus oder im Testbetrieb,
- * gibt es die Extras für alle.
+ * Sehen Statistik, Rangliste, das ganze Archiv und Zufallswörter. Ist die Paywall aus oder im
+ * Testbetrieb, gibt es die Extras für alle. Sonst für Member, und für Nicht-Member mit Newsletter-ID
+ * bis und mit dem Ergebnis ihres 5. Tagesrätsels: gesperrt wird, sobald das 6. beendet ist.
+ * Archiv-Spiele und Zufallswörter zählen nicht mit.
  */
-function extrasUnlocked(puzzle: PuzzleRow, identity: Identity, player: PlayerRow): boolean {
-  return identity.segment === "member" || graceActive(player) || puzzle.paywall_mode !== "on";
+async function extrasUnlocked(db: D1Database, puzzle: PuzzleRow, identity: Identity, player: PlayerRow): Promise<boolean> {
+  if (identity.segment === "member" || graceActive(player) || puzzle.paywall_mode !== "on") return true;
+  if (identity.segment === "anon") return false;
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM plays WHERE puzzle_id = ? AND uid = ? AND archive = 0 AND won IS NOT NULL")
+    .bind(puzzle.id, identity.uid)
+    .first<{ n: number }>();
+  return (row?.n ?? 0) <= FREE_EXTRA_GAMES;
 }
 
 /** Zugangsart für ein neues Spiel, wenn alle spielen dürfen. */
@@ -429,12 +440,12 @@ async function buildExtras(
   todaysEntryId: string | null,
   today: string,
 ) {
-  const unlocked = extrasUnlocked(puzzle, identity, player);
+  const unlocked = await extrasUnlocked(db, puzzle, identity, player);
   const [stats, rank, archive, leaderboard] = await Promise.all([
     dailyStats(db, puzzle, identity.uid),
     play.archive === 0 && play.won === 1 ? rankFor(db, play) : Promise.resolve(null),
     archiveInfo(db, puzzle, identity, todaysEntryId, today, unlocked),
-    // Rangliste nur fürs Tagesrätsel und nur für Member; gesperrt füllt der Browser Platzhalter
+    // Rangliste nur fürs Tagesrätsel und nur mit Extras; gesperrt füllt der Browser Platzhalter
     play.archive === 0 && unlocked ? leaderboardFor(db, puzzle, play.entry_id, identity.uid, play.variant) : Promise.resolve(null),
   ]);
   return {
@@ -512,7 +523,7 @@ api.get("/:slug/state", async (c) => {
       kind: play.access as AccessInfo["kind"],
     };
   } else if (archiveDate) {
-    const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+    const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, await extrasUnlocked(db, puzzle, identity, player));
     access = arch.unlocked
       ? { ...base, kind: freeAccessKind(identity, player) }
       : arch.freeRemaining ? { ...base, kind: "trial", trialRemaining: arch.freeRemaining - 1 }
@@ -554,7 +565,7 @@ api.get("/:slug/archive", async (c) => {
   const today = todayZurich();
   const pauses = await loadPauses(db, puzzle);
   const [todaysEntry, player] = await Promise.all([loadTodaysEntry(db, puzzle, today, pauses), upsertPlayer(db, identity)]);
-  const archive = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+  const archive = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, await extrasUnlocked(db, puzzle, identity, player));
   return c.json({ ok: true, archive });
 });
 
@@ -594,7 +605,7 @@ interface RandomPlayRow {
 async function randomAllowed(db: D1Database, puzzle: PuzzleRow, identity: Identity) {
   if (identity.segment === "anon") return null;
   const player = await upsertPlayer(db, identity);
-  return extrasUnlocked(puzzle, identity, player) ? player : null;
+  return await extrasUnlocked(db, puzzle, identity, player) ? player : null;
 }
 
 /** Startet ein Zufallswort oder setzt ein angefangenes fort. */
@@ -734,7 +745,7 @@ api.post("/:slug/guess", async (c) => {
   if (!play) {
     let kind: AccessInfo["kind"];
     if (isArchive) {
-      const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+      const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, await extrasUnlocked(db, puzzle, identity, player));
       kind = arch.unlocked ? freeAccessKind(identity, player) : arch.freeRemaining ? "trial" : "blocked";
       if (kind === "blocked") return c.json({ archiveLocked: true }, 402);
     } else {
@@ -832,7 +843,7 @@ api.post("/:slug/sudoku", async (c) => {
     if (!play) {
       let kind: AccessInfo["kind"];
       if (isArchive) {
-        const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, extrasUnlocked(puzzle, identity, player));
+        const arch = await archiveInfo(db, puzzle, identity, todaysEntry?.id ?? null, today, await extrasUnlocked(db, puzzle, identity, player));
         kind = arch.unlocked ? freeAccessKind(identity, player) : arch.freeRemaining ? "trial" : "blocked";
         if (kind === "blocked") return c.json({ archiveLocked: true }, 402);
       } else {

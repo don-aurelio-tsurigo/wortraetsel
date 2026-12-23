@@ -543,7 +543,7 @@ admin.get("/p/:id/access", async (c) => {
         <p class="hint" style="margin-top: 0">Das Tagesrätsel ist immer für alle frei.</p>
         <label class="check" style="display: flex; margin: 8px 0">
           <input type="radio" name="extras" value="on" checked={on} />
-          <span><strong>An</strong> <span class="hint">– Statistik, Rangliste und Archiv sind nur für Member. Nicht-Member sehen sie verschwommen mit Schloss und der gelben Member-Box.</span></span>
+          <span><strong>An</strong> <span class="hint">– Statistik, Rangliste und Archiv sind nur für Member. Nicht-Member sehen in ihren ersten 5 Spielen alles, danach verschwommen mit Schloss und der gelben Member-Box.</span></span>
         </label>
         <label class="check" style="display: flex; margin: 8px 0">
           <input type="radio" name="extras" value="off" checked={!on} />
